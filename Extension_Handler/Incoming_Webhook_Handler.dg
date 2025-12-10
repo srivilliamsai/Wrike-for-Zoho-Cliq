@@ -1,0 +1,91 @@
+info user;
+info body;
+result = body.toMap();
+info "Parsed result: " + result;
+
+// Handle Wrike webhook verification
+if(result.containsKey("hookSecret"))
+{
+	info "Webhook verification request received";
+	hook_secret = result.get("hookSecret");
+	verification_response = Map();
+	verification_response.put("hookSecret", hook_secret);
+	info "Returning verification response";
+	return verification_response;
+}
+
+// Extract webhook data
+webhook_id = "";
+event_type = "";
+task_id = "";
+
+if(result.containsKey("webhookId"))
+{
+	webhook_id = result.get("webhookId");
+	info "Webhook ID: " + webhook_id;
+}
+
+if(result.containsKey("eventType"))
+{
+	event_type = result.get("eventType");
+	info "Event Type: " + event_type;
+}
+
+if(result.containsKey("taskId"))
+{
+	task_id = result.get("taskId");
+	info "Task ID: " + task_id;
+}
+
+// Build task URL
+task_url = "https://www.wrike.com/open.htm?id=" + task_id;
+
+// Look up channel mapping
+query = Map();
+query.put("criteria","webhookid==" + webhook_id);
+db = zoho.cliq.getRecords("wrikechannelmapping",query,"cliqwebhook");
+info db;
+db_list = db.get("list");
+info db_list;
+
+if(db_list.size() != 0)
+{
+	channeluniquename = db_list.get(0).get("channeluniquename");
+	info channeluniquename;
+	thread_id = db_list.get(0).get("threadid");
+	info thread_id;
+
+	// Format event type for display
+	event_display = event_type.replaceAll("Task","Task ");
+	event_display = event_display.replaceAll("Comment","Comment ");
+	event_display = event_display.replaceAll("Status","Status ");
+
+	// Build notification message
+	notificationText = "### 🔔 Wrike Notification\n\n";
+	notificationText = notificationText + "**Event:** " + event_display + "\n";
+	notificationText = notificationText + "**Task ID:** " + task_id + "\n";
+	notificationText = notificationText + "\n[View Task ➡️](" + task_url + ")";
+
+	// Post to channel
+	parameters = Map();
+	parameters.put("text",notificationText);
+	parameters.put("thread_message_id",thread_id);
+	headers = Map();
+	headers.put("Content-Type","application/json");
+
+	post_on_thread = invokeurl
+	[
+		url :"https://cliq.zoho.com/api/v2/channelsbyname/" + channeluniquename + "/message?bot_unique_name=wrikebot"
+		type :POST
+		parameters:parameters + ""
+		headers:headers
+		connection:"cliqwebhook"
+	];
+	info post_on_thread;
+}
+else
+{
+	info "No channel mapping found for webhook_id: " + webhook_id;
+}
+
+return Map();

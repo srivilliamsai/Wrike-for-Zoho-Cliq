@@ -1,0 +1,532 @@
+
+try
+{
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(db.get("status") == "SUCCESS")
+	{
+		if(db.get("list").size() == 0)
+		{
+			response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/account"
+				type :GET
+				connection:"wrike"
+			];
+			info response;
+			account_data = response.get("data");
+			info account_data;
+			account_id = "";
+			account_name = "";
+			if(account_data.size() > 0)
+			{
+				account = account_data.get(0);
+				account_id = account.get("id");
+				account_name = account.get("name");
+			}
+			if(account_id == "" || account_name == "")
+			{
+				response = Map();
+				bot = Map();
+				bot.put("name","Wrike Bot");
+				bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				response.put("bot",bot);
+				buttonsList = list();
+				buttonsList0 = Map();
+				buttonsList0.put("label","Create Account");
+				buttonsList0.put("type","+");
+				action = Map();
+				action.put("type","open.url");
+				data = Map();
+				data.put("web","https://www.wrike.com/");
+				action.put("data",data);
+				buttonsList0.put("action",action);
+				buttonsList.add(buttonsList0);
+				response.put("buttons",buttonsList);
+				response.put("text","Hey " + user.get("first_name") + " ! You don't have any Wrike account associated with your profile.");
+				return response;
+			}
+			else
+			{
+				values = Map();
+				values.put("userid",user.get("id"));
+				values.put("accountid",account_id);
+				values.put("accountname",account_name);
+				db = zoho.cliq.createRecord("wrikedb",values);
+				info db;
+			}
+		}
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+		return response;
+	}
+	try
+	{
+		id = selections.toMap().get("title");
+		info id;
+	}
+	catch (e)
+	{
+		info e;
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","Hello [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\nPlease Select an Option 🌟");
+		return response;
+	}
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(id == "Create a Task")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		
+		// Get spaces instead of folders
+		response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		info response;
+		
+		spaces = response.get("data");
+		options = List();
+		for each  space in spaces
+		{
+			space_title = space.get("title");
+			if(space_title.length() >= 50)
+			{
+				space_title = space_title.subString(0,47) + "..";
+			}
+			
+			// Get space avatar
+			space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+			if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+			{
+				space_avatar = space.get("avatarUrl");
+			}
+			
+			space_id = space.get("id");
+			option = Map();
+			option.put("value",space_id);
+			option.put("label",space_title);
+			option.put("thumbnail",space_avatar);
+			options.add(option);
+		}
+		
+		if(options.size() == 0)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Create Space");
+			buttonsList0.put("type","+");
+			action = Map();
+			action.put("type","open.url");
+			data = Map();
+			data.put("web","https://www.wrike.com/");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList.add(buttonsList0);
+			response.put("buttons",buttonsList);
+			response.put("text","Hey " + user.get("first_name") + " ! You don't have any Spaces in your " + db.get("list").get(0).get("accountname") + " account.");
+			return response;
+		}
+		
+		// Get team members for assignees
+		contacts_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/contacts"
+			type :GET
+			connection:"wrike"
+		];
+		
+		assignee_options = List();
+		if(contacts_response.containsKey("data"))
+		{
+			for each  contact in contacts_response.get("data")
+			{
+				if(contact.get("type") == "Person")
+				{
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					option = Map();
+					option.put("value",contact.get("id"));
+					option.put("label",contact_name);
+					assignee_options.add(option);
+				}
+			}
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+		// folder_id will be added dynamically by Form_Change_Handler when space is selected
+		inputs.add({"label":"Task Title","name":"title","placeholder":"Task Title","min_length":"0","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"label":"Description","name":"description","placeholder":"Add task details","min_length":"0","max_length":"500","mandatory":false,"type":"textarea"});
+		inputs.add({"label":"Start Date","name":"start_date","placeholder":"YYYY-MM-DD","mandatory":false,"type":"date"});
+		inputs.add({"label":"Due Date","name":"due_date","placeholder":"YYYY-MM-DD","mandatory":false,"type":"date"});
+		inputs.add({"name":"priority","label":"Priority","placeholder":"Select priority","multiple":false,"mandatory":false,"type":"select","options":[{"label":"High Priority","value":"High"},{"label":"Normal Priority","value":"Normal"},{"label":"Low Priority","value":"Low"}]});
+		inputs.add({"name":"assignees","label":"Assign To","placeholder":"Select assignees","multiple":true,"mandatory":false,"type":"dynamic_select","options":assignee_options});
+		form = {"type":"form","title":"Create a Task ✅","name":"form","version":1,"button_label":"Create","actions":{"submit":{"type":"invoke.function","name":"createtask"}},"inputs":inputs};
+		return form;
+	}
+	if(id == "View Tasks")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		
+		// Get spaces
+		response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		spaces = response.get("data");
+		options = List();
+		for each  space in spaces
+		{
+			space_title = space.get("title");
+			if(space_title.length() >= 50)
+			{
+				space_title = space_title.subString(0,47) + "..";
+			}
+			
+			// Get space avatar
+			space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+			if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+			{
+				space_avatar = space.get("avatarUrl");
+			}
+			
+			space_id = space.get("id");
+			option = Map();
+			option.put("value",space_id);
+			option.put("label",space_title);
+			option.put("thumbnail",space_avatar);
+			options.add(option);
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+		// folder_id will be added dynamically by Form_Change_Handler
+		form = {"type":"form","title":"View Tasks 📋","name":"form","version":1,"button_label":"View 👁️","actions":{"submit":{"type":"invoke.function","name":"viewtasks"}},"inputs":inputs};
+		return form;
+	}
+	else if(id == "Create a Folder")
+	{
+		// Get spaces
+		response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		spaces = response.get("data");
+		space_options = List();
+		for each  space in spaces
+		{
+			space_title = space.get("title");
+			if(space_title.length() >= 50)
+			{
+				space_title = space_title.subString(0,47) + "..";
+			}
+			
+			// Get space avatar
+			space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+			if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+			{
+				space_avatar = space.get("avatarUrl");
+			}
+			
+			space_id = space.get("id");
+			option = Map();
+			option.put("value",space_id);
+			option.put("label",space_title);
+			option.put("thumbnail",space_avatar);
+			space_options.add(option);
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","multiple":false,"mandatory":true,"type":"dynamic_select","options":space_options});
+		inputs.add({"label":"Folder Name","name":"title","placeholder":"Folder Name","min_length":"0","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"label":"Description","name":"description","placeholder":"Add folder description","min_length":"0","max_length":"200","mandatory":false,"type":"textarea"});
+		form = {"type":"form","title":"Create a Folder 📁","name":"form","version":1,"button_label":"Create","actions":{"submit":{"type":"invoke.function","name":"createfolder"}},"inputs":inputs};
+		return form;
+	}
+	if(id == "Assign a Task")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		
+		// Get spaces
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		space_options = List();
+		if(spaces_response.containsKey("data"))
+		{
+			for each  space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+				
+				// Get space avatar
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+				
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				space_options.add(option);
+			}
+		}
+		
+		// Get team members for assignees
+		contacts_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/contacts"
+			type :GET
+			connection:"wrike"
+		];
+		
+		assignee_options = List();
+		if(contacts_response.containsKey("data"))
+		{
+			for each  contact in contacts_response.get("data")
+			{
+				if(contact.get("type") == "Person")
+				{
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					option = Map();
+					option.put("value",contact.get("id"));
+					option.put("label",contact_name);
+					assignee_options.add(option);
+				}
+			}
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":space_options});
+		// folder_id and task_id will be added dynamically by Form_Change_Handler when space/folder is selected
+		inputs.add({"name":"assignees","label":"Assign To","placeholder":"Select assignees","multiple":true,"mandatory":true,"type":"dynamic_select","options":assignee_options});
+		form = {"type":"form","title":"Assign a Task 👤","name":"form","version":1,"button_label":"Assign","actions":{"submit":{"type":"invoke.function","name":"assigntask"}},"inputs":inputs};
+		return form;
+	}
+	if(id == "Update Task Status")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		
+		// Get spaces
+		response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		spaces = response.get("data");
+		options = List();
+		for each  space in spaces
+		{
+			space_title = space.get("title");
+			if(space_title.length() >= 50)
+			{
+				space_title = space_title.subString(0,47) + "..";
+			}
+			
+			// Get space avatar
+			space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+			if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+			{
+				space_avatar = space.get("avatarUrl");
+			}
+			
+			space_id = space.get("id");
+			option = Map();
+			option.put("value",space_id);
+			option.put("label",space_title);
+			option.put("thumbnail",space_avatar);
+			options.add(option);
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+		// folder_id and task_id will be added dynamically by Form_Change_Handler
+		form = {"type":"form","title":"Update Task Status 🔄","name":"form","version":1,"button_label":"Update","actions":{"submit":{"type":"invoke.function","name":"updatetaskstatus"}},"inputs":inputs};
+		return form;
+	}
+	if(id == "Add a Comment")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		
+		// Get spaces
+		response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		spaces = response.get("data");
+		options = List();
+		for each  space in spaces
+		{
+			space_title = space.get("title");
+			if(space_title.length() >= 50)
+			{
+				space_title = space_title.subString(0,47) + "..";
+			}
+			
+			// Get space avatar
+			space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+			if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+			{
+				space_avatar = space.get("avatarUrl");
+			}
+			
+			space_id = space.get("id");
+			option = Map();
+			option.put("value",space_id);
+			option.put("label",space_title);
+			option.put("thumbnail",space_avatar);
+			options.add(option);
+		}
+		
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+		// folder_id, task_id, and comment will be added dynamically by Form_Change_Handler
+		form = {"type":"form","title":"Add a Comment 💬","name":"form","version":1,"button_label":"Add","actions":{"submit":{"type":"invoke.function","name":"addcomment"}},"inputs":inputs};
+		return form;
+	}
+	if(id == "View Team Members")
+	{
+		record_id = db.get("list").get(0).get("id");
+		account_id = db.get("list").get(0).get("accountid");
+		peoples = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/contacts"
+			type :GET
+			connection:"wrike"
+		];
+		info peoples;
+		contacts = peoples.get("data");
+		if(contacts.size() == 0)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			response.put("text","Hey " + user.get("first_name") + " ! No team members found in your account.");
+			return response;
+		}
+		
+		// Build text list of team members
+		team_list = "";
+		member_count = 0;
+		for each  contact in contacts
+		{
+			contact_name = contact.get("firstName") + " " + contact.get("lastName");
+			contact_email = contact.get("primaryEmail");
+			if(contact_email == null)
+			{
+				contact_email = "No email";
+			}
+			contact_type = contact.get("type");
+			
+			// Only show Person type (skip Robot and Group)
+			if(contact_type == "Person")
+			{
+				member_count = member_count + 1;
+				team_list = team_list + member_count + ". " + contact_name + "\n";
+				team_list = team_list + "   📧 " + contact_email + "\n\n";
+			}
+		}
+		
+		team_list = team_list + "Total: " + member_count + " member(s)";
+		
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		
+		// Add card for better formatting
+		card = Map();
+		card.put("title","Team Members 👥");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		
+		response.put("text",team_list);
+		return response;
+	}
+	if(id == "Search Tasks")
+	{
+		// Status filter options
+		status_options = List();
+		status_options.add({"label":"All Statuses","value":""});
+		status_options.add({"label":"Active","value":"Active"});
+		status_options.add({"label":"Completed","value":"Completed"});
+		status_options.add({"label":"Deferred","value":"Deferred"});
+		status_options.add({"label":"Cancelled","value":"Cancelled"});
+
+		inputs = list();
+		inputs.add({"label":"Search Query","name":"search_query","placeholder":"Enter keywords to search tasks","min_length":"0","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"type":"radio","name":"status","label":"Filter by Status","mandatory":false,"options":status_options,"value":""});
+		form = {"type":"form","title":"Search Tasks 🔍","name":"form","version":1,"button_label":"Search","actions":{"submit":{"type":"invoke.function","name":"searchtasks"}},"inputs":inputs};
+		return form;
+	}
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Oops! You've Hit the Fun Limit! 🎢");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","Looks like you've reached the maximum number of calls for now. Take a break, grab a coffee ☕, and come back later for more fun and productivity! 🚀");
+	return response;
+}
+return Map();

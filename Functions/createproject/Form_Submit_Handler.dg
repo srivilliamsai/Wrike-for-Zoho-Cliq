@@ -1,0 +1,205 @@
+
+form_data = form.get("values");
+parent_folder_id = form_data.get("parent_folder").get("value");
+parent_folder_label = form_data.get("parent_folder").get("label");
+project_name = form_data.get("project_name");
+description = form_data.get("description");
+start_date = form_data.get("start_date");
+end_date = form_data.get("end_date");
+status = "";
+if(form_data.containsKey("status"))
+{
+	status = form_data.get("status").get("value");
+}
+owner_id = "";
+if(form_data.containsKey("project_owner"))
+{
+	owner_id = form_data.get("project_owner").get("value");
+}
+
+try
+{
+	// Create project in Wrike (project is a folder with project metadata)
+	// Build parameters as Map
+	params_map = Map();
+	params_map.put("title", project_name);
+
+	if(description != null && description != "")
+	{
+		params_map.put("description", description);
+	}
+
+	// Add project metadata
+	project_meta = Map();
+	if(owner_id != "")
+	{
+		project_meta.put("ownerIds", {owner_id});
+	}
+	if(start_date != null && start_date != "" && end_date != null && end_date != "")
+	{
+		project_meta.put("startDate", start_date);
+		project_meta.put("endDate", end_date);
+	}
+
+	// Add project parameter
+	if(project_meta.keys().size() > 0)
+	{
+		params_map.put("project", project_meta);
+	}
+
+	// Get the space details to find its root folder
+	space_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/spaces/" + parent_folder_id
+		type :GET
+		connection:"wrike"
+	];
+
+	info "Space response: " + space_response;
+
+	// Determine API endpoint based on space structure
+	api_url = "https://www.wrike.com/api/v4/folders";
+
+	// Get the space's root folder ID from the response
+	if(space_response.containsKey("data") && space_response.get("data").size() > 0)
+	{
+		space_data = space_response.get("data").get(0);
+
+		// Spaces have a childIds field that contains folder IDs
+		if(space_data.containsKey("childIds") && space_data.get("childIds").size() > 0)
+		{
+			root_folder_id = space_data.get("childIds").get(0);
+			api_url = "https://www.wrike.com/api/v4/folders/" + root_folder_id + "/folders";
+		}
+		else
+		{
+			// If no child folders, create directly under space using folder ID
+			api_url = "https://www.wrike.com/api/v4/folders/" + parent_folder_id + "/folders";
+		}
+	}
+	else
+	{
+		// Fallback: treat it as a folder ID
+		api_url = "https://www.wrike.com/api/v4/folders/" + parent_folder_id + "/folders";
+	}
+
+	info "Creating project at: " + api_url;
+	info "Parameters: " + params_map;
+
+	response_wrike = invokeurl
+	[
+		url :api_url
+		type :POST
+		parameters:params_map
+		connection:"wrike"
+	];
+
+	info "Create project response: " + response_wrike;
+
+	if(response_wrike.containsKey("data") && response_wrike.get("data").size() > 0)
+	{
+		project_data = response_wrike.get("data").get(0);
+		project_id = project_data.get("id");
+		project_permalink = project_data.get("permalink");
+
+		// Update project status if provided (must be done after creation)
+		if(status != "")
+		{
+			status_params = Map();
+			status_meta = Map();
+			status_meta.put("status", status);
+			status_params.put("project", status_meta);
+
+			status_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/folders/" + project_id
+				type :PUT
+				parameters:status_params
+				connection:"wrike"
+			];
+
+			info "Update status response: " + status_response;
+		}
+
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Project Created Successfully! 🎯");
+		card.put("theme","modern-inline");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+		buttonsList = list();
+		buttonsList0 = Map();
+		buttonsList0.put("label","View Project");
+		buttonsList0.put("type","+");
+		action = Map();
+		action.put("type","open.url");
+		data = Map();
+		data.put("web",project_permalink);
+		action.put("data",data);
+		buttonsList0.put("action",action);
+		buttonsList.add(buttonsList0);
+		response.put("buttons",buttonsList);
+		
+		// Build success message
+		msg = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n✅ Successfully created project:\n\n";
+		msg = msg + "Space: " + parent_folder_label + "\n";
+		msg = msg + "Project Name: " + project_name + "\n";
+		if(description != null && description != "")
+		{
+			msg = msg + "Description: " + description + "\n";
+		}
+		if(start_date != "" && end_date != "")
+		{
+			msg = msg + "Duration: " + start_date + " to " + end_date + "\n";
+		}
+		if(status != "")
+		{
+			msg = msg + "Status: " + status + "\n";
+		}
+
+		response.put("text",msg);
+		return response;
+	}
+	else
+	{
+		// Check if there's an error message in the response
+		error_msg = "Could not create project. Please try again.";
+		if(response_wrike.containsKey("error"))
+		{
+			error_msg = response_wrike.get("error");
+		}
+		else if(response_wrike.containsKey("errorDescription"))
+		{
+			error_msg = response_wrike.get("errorDescription");
+		}
+
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Project Creation Failed");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ " + error_msg + "\n\nAPI Response: " + response_wrike);
+		return response;
+	}
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Error creating project: " + e);
+	return response;
+}
+return Map();
+

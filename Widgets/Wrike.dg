@@ -1,0 +1,360 @@
+
+try
+{
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+
+	id = "Folders";
+	if(target.containKey("id"))
+	{
+		id = target.get("id");
+	}
+
+	header = Map();
+	footer = Map();
+	elements = list();
+	sections = list();
+	header = {"title":"Wrike"};
+	dividerElement = {"type":"divider"};
+	footer = {"text":""};
+	footer_text = "";
+
+	tabsList = {{"label":"Folders","id":"Folders"},{"label":"Tasks","id":"Tasks"},{"label":"Team","id":"Team"}};
+
+	if(db.get("status") == "SUCCESS" && db.get("list").size() != 0)
+	{
+		account_id = db.get("list").get(0).get("accountid");
+
+		if(id == "Folders")
+		{
+			// Folders tab
+			header = {"title":"My Wrike Folders","navigation":"new"};
+
+			// Get all folders
+			folders_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/folders"
+				type :GET
+				connection:"wrike"
+			];
+			info folders_response;
+
+			folders = folders_response.get("data");
+
+			if(folders.size() == 0)
+			{
+				sections = List();
+				elements = List();
+				elements.add({"type":"activity","title":"No Folders Found! 📁","description":"You don't have any folders yet!\nUse Wrike Bot menu to create your first space or folder! 🚀","image_url":"https://i.postimg.cc/Wzq58K7J/wrikelogo.png"});
+				elements.add(dividerElement);
+				sections.add({"id":1,"elements":elements});
+				return {"type":"applet","header":header,"footer":footer,"sections":sections,"tabs":tabsList,"active_tab":id};
+			}
+
+			// Display first folder details
+			current_folder = folders.get(0);
+			sections = List();
+			elements = List();
+
+			folder_title = current_folder.get("title");
+			if(folder_title.length() >= 50)
+			{
+				folder_title = folder_title.subString(0,47) + "..";
+			}
+
+			folder_description = "";
+			if(current_folder.containsKey("description"))
+			{
+				folder_description = current_folder.get("description");
+			}
+			if(folder_description.length() >= 200)
+			{
+				folder_description = folder_description.subString(0,198) + "..";
+			}
+
+			created_date = current_folder.get("createdDate");
+			if(created_date == null)
+			{
+				created_date = "-";
+			}
+			created_date = created_date.replaceAll("T"," ").subString(0,created_date.lastIndexOf(":"));
+
+			updated_date = current_folder.get("updatedDate");
+			if(updated_date == null)
+			{
+				updated_date = "-";
+			}
+			updated_date = updated_date.replaceAll("T"," ").subString(0,updated_date.lastIndexOf(":"));
+
+			folder_permalink = current_folder.get("permalink");
+
+			elements.add({"type":"title","text":folder_title});
+			elements.add({"type":"text","text":folder_description});
+			elements.add({"type":"buttons","buttons":{{"label":"View","emotion":"positive","type":"open.url","url":"https://www.wrike.com/open.htm?id=" + current_folder.get("id")}}});
+			elements.add(dividerElement);
+			elements.add({"type":"fields","data":{{"Created":created_date},{"Updated":updated_date}},"style":{"short":false}});
+			elements.add(dividerElement);
+			sections.add({"id":1,"elements":elements});
+
+			// Other folders
+			i = 0;
+			dataList = list();
+			for each  folder in folders
+			{
+				i = i + 1;
+				if(i == 1)
+				{
+					// skip current folder
+					continue;
+				}
+				title = folder.get("title");
+				if(title.length() >= 50)
+				{
+					title = title.subString(0,47) + "..";
+				}
+				description = "";
+				if(folder.containsKey("description"))
+				{
+					description = folder.get("description");
+				}
+				if(description.length() >= 200)
+				{
+					description = description.subString(0,198) + "..";
+				}
+				eachData = Map();
+				eachData.put("title",title);
+				eachData.put("description",description);
+				eachData.put("image_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				eachData.put("icon_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				buttonList = {{"label":"Open","type":"open.url","url":"https://www.wrike.com/open.htm?id=" + folder.get("id"),"emotion":"positive"}};
+				eachData.put("buttons",buttonList);
+				dataList.add(eachData);
+				if(i == 15)
+				{
+					break;
+				}
+			}
+			if(dataList.size() != 0)
+			{
+				elements = list();
+				elements.add({"type":"title","text":"Other Folders"});
+				elements.add({"type":"cards","data":dataList,"style":{"view":"gallery","size":"small"}});
+				elements.add({"type":"divider"});
+				sections.add({"id":2,"elements":elements});
+			}
+
+			return {"type":"applet","header":header,"sections":sections,"tabs":tabsList,"active_tab":id};
+		}
+		else if(id == "Tasks")
+		{
+			// Tasks tab
+			header = {"title":"My Wrike Tasks","navigation":"new"};
+
+			// Get all tasks assigned to me
+			tasks_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/tasks?responsibles=" + user.get("email")
+				type :GET
+				connection:"wrike"
+			];
+			info tasks_response;
+
+			tasks = tasks_response.get("data");
+
+			if(tasks.size() == 0)
+			{
+				sections = List();
+				elements = List();
+				elements.add({"type":"activity","title":"No Tasks Assigned! ✅","description":"You don't have any tasks assigned yet!\nUse Wrike Bot menu to create tasks and get started! 🚀","image_url":"https://i.postimg.cc/Wzq58K7J/wrikelogo.png"});
+				elements.add(dividerElement);
+				sections.add({"id":1,"elements":elements});
+				return {"type":"applet","header":header,"footer":footer,"sections":sections,"tabs":tabsList,"active_tab":id};
+			}
+
+			// Display first task details
+			current_task = tasks.get(0);
+			sections = List();
+			elements = List();
+
+			task_title = current_task.get("title");
+			if(task_title.length() >= 50)
+			{
+				task_title = task_title.subString(0,47) + "..";
+			}
+
+			task_description = "";
+			if(current_task.containsKey("description"))
+			{
+				task_description = current_task.get("description");
+			}
+			if(task_description.length() >= 200)
+			{
+				task_description = task_description.subString(0,198) + "..";
+			}
+
+			task_status = current_task.get("status");
+			task_importance = current_task.get("importance");
+
+			created_date = current_task.get("createdDate");
+			if(created_date == null)
+			{
+				created_date = "-";
+			}
+			created_date = created_date.replaceAll("T"," ").subString(0,created_date.lastIndexOf(":"));
+
+			due_date = "-";
+			if(current_task.containsKey("dates") && current_task.get("dates") != null)
+			{
+				dates = current_task.get("dates");
+				if(dates.containsKey("due"))
+				{
+					due_date = dates.get("due");
+					due_date = due_date.replaceAll("T"," ").subString(0,due_date.lastIndexOf(":"));
+				}
+			}
+
+			elements.add({"type":"title","text":task_title});
+			elements.add({"type":"text","text":task_description});
+			elements.add({"type":"buttons","buttons":{{"label":"View","emotion":"positive","type":"open.url","url":"https://www.wrike.com/open.htm?id=" + current_task.get("id")}}});
+			elements.add(dividerElement);
+			elements.add({"type":"fields","data":{{"Status":task_status},{"Importance":task_importance},{"Due Date":due_date},{"Created":created_date}},"style":{"short":false}});
+			elements.add(dividerElement);
+			sections.add({"id":1,"elements":elements});
+
+			// Other tasks
+			i = 0;
+			dataList = list();
+			for each  task in tasks
+			{
+				i = i + 1;
+				if(i == 1)
+				{
+					// skip current task
+					continue;
+				}
+				title = task.get("title");
+				if(title.length() >= 50)
+				{
+					title = title.subString(0,47) + "..";
+				}
+				description = "";
+				if(task.containsKey("description"))
+				{
+					description = task.get("description");
+				}
+				if(description.length() >= 200)
+				{
+					description = description.subString(0,198) + "..";
+				}
+				eachData = Map();
+				eachData.put("title",title);
+				eachData.put("description",description);
+				eachData.put("image_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				eachData.put("icon_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				buttonList = {{"label":"Open","type":"open.url","url":"https://www.wrike.com/open.htm?id=" + task.get("id"),"emotion":"positive"}};
+				eachData.put("buttons",buttonList);
+				dataList.add(eachData);
+				if(i == 15)
+				{
+					break;
+				}
+			}
+			if(dataList.size() != 0)
+			{
+				elements = list();
+				elements.add({"type":"title","text":"Other Tasks"});
+				elements.add({"type":"cards","data":dataList,"style":{"view":"gallery","size":"small"}});
+				elements.add({"type":"divider"});
+				sections.add({"id":2,"elements":elements});
+			}
+
+			return {"type":"applet","header":header,"sections":sections,"tabs":tabsList,"active_tab":id};
+		}
+		else if(id == "Team")
+		{
+			// Team tab
+			header = {"title":"Wrike Team Members","navigation":"new"};
+
+			// Get all contacts
+			contacts_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/contacts"
+				type :GET
+				connection:"wrike"
+			];
+			info contacts_response;
+
+			contacts = contacts_response.get("data");
+
+			if(contacts.size() == 0)
+			{
+				sections = List();
+				elements = List();
+				elements.add({"type":"activity","title":"No Team Members! 👥","description":"No team members found in your Wrike account.","image_url":"https://i.postimg.cc/Wzq58K7J/wrikelogo.png"});
+				elements.add(dividerElement);
+				sections.add({"id":1,"elements":elements});
+				return {"type":"applet","header":header,"footer":footer,"sections":sections,"tabs":tabsList,"active_tab":id};
+			}
+
+			sections = List();
+			elements = List();
+			elements.add({"type":"title","text":"Active Team Members"});
+			elements.add(dividerElement);
+			sections.add({"id":1,"elements":elements});
+
+			dataList = list();
+			people_count = 1;
+			for each  contact in contacts
+			{
+				eachData = Map();
+				member_name = contact.get("firstName") + " " + contact.get("lastName");
+				eachData.put("title",member_name);
+
+				member_email = "";
+				if(contact.containsKey("primaryEmail"))
+				{
+					member_email = contact.get("primaryEmail");
+				}
+				eachData.put("description",member_email);
+
+				avatar_url = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(contact.containsKey("avatarUrl"))
+				{
+					avatar_url = contact.get("avatarUrl");
+				}
+				eachData.put("image_url",avatar_url);
+				eachData.put("icon_url",avatar_url);
+
+				buttonList = {{"label":"View Profile","type":"open.url","url":"https://www.wrike.com","emotion":"positive"}};
+				eachData.put("buttons",buttonList);
+				dataList.add(eachData);
+				if(people_count == 24)
+				{
+					break;
+				}
+				people_count = people_count + 1;
+			}
+			if(dataList.size() >= 1)
+			{
+				elements = list();
+				elements.add({"type":"cards","data":dataList,"style":{"view":"gallery","size":"small"}});
+				elements.add(dividerElement);
+				sections.add({"id":2,"elements":elements});
+			}
+
+			return {"type":"applet","header":header,"sections":sections,"tabs":tabsList,"active_tab":id};
+		}
+	}
+	else
+	{
+		// not connected
+		return {"type":"applet","data_type":"info","tabs":tabsList,"info":{"title":"You're not connected","description":"Use the Wrike Bot 🤖 to easily connect to your account and get started! 🔗","image_url":"https://i.postimg.cc/Wzq58K7J/wrikelogo.png"},"active_tab":id};
+	}
+}
+catch (e)
+{
+	info e;
+	return {"type":"applet","data_type":"info","tabs":tabsList,"info":{"title":"Oops! Something Went Wrong! 🎢","description":"An error occurred while fetching data. Please try again later. Error: " + e,"image_url":"https://i.postimg.cc/Wzq58K7J/wrikelogo.png"},"active_tab":id};
+}
+return Map();

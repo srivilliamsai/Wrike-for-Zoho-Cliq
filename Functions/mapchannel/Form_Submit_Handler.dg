@@ -1,0 +1,462 @@
+form_data = form.get("values");
+info form_data;
+// Extract folder_id with null checking
+folder_value = form_data.get("folder_id");
+if(folder_value == null)
+{
+	banner = {"text":"Please select a folder.","status":"failure","type":"banner"};
+	return banner;
+}
+try
+{
+	if(folder_value.containsKey("value"))
+	{
+		folder_id = folder_value.get("value");
+		folder_name = folder_value.get("label");
+	}
+	else
+	{
+		folder_id = folder_value;
+		folder_name = "Selected Folder";
+	}
+}
+catch (e)
+{
+	folder_id = folder_value;
+	folder_name = "Selected Folder";
+}
+// Extract channel_id and unique_name with null checking
+channel_name = form.get("name");
+channel_value = form_data.get("channel_id");
+if(channel_value == null)
+{
+	banner = {"text":"Please select a channel.","status":"failure","type":"banner"};
+	return banner;
+}
+
+channel_id = "";
+channel_unique_name = "";
+
+try
+{
+	// Extract the ID and unique_name from the channel object
+	if(channel_value.containsKey("id"))
+	{
+		channel_id = channel_value.get("id");
+		if(channel_value.containsKey("unique_name"))
+		{
+			channel_unique_name = channel_value.get("unique_name");
+		}
+	}
+	else if(channel_value.containsKey("value"))
+	{
+		// If value exists, check if it's an object with id
+		channel_obj = channel_value.get("value");
+		if(channel_obj.containsKey("id"))
+		{
+			channel_id = channel_obj.get("id");
+			if(channel_obj.containsKey("unique_name"))
+			{
+				channel_unique_name = channel_obj.get("unique_name");
+			}
+		}
+		else
+		{
+			channel_id = channel_obj;
+		}
+	}
+	else
+	{
+		channel_id = channel_value;
+	}
+
+	info "Channel ID: " + channel_id;
+	info "Channel unique_name: " + channel_unique_name;
+}
+catch (e)
+{
+	banner = {"text":"Invalid channel selection.","status":"failure","type":"banner"};
+	return banner;
+}
+// Get selected webhook events
+selected_events = List();
+if(form_data.containsKey("events") && form_data.get("events") != null)
+{
+	events_data = form_data.get("events");
+	// Try to iterate - if it's a list, this will work; if not, we'll catch it
+	try
+	{
+		// Try to iterate as a list
+		for each  event_item in events_data
+		{
+			// Check if event_item has a "value" key
+			if(event_item.containsKey("value"))
+			{
+				selected_events.add(event_item.get("value"));
+			}
+			else
+			{
+				selected_events.add(event_item);
+			}
+		}
+	}
+	catch (e)
+	{
+		// If iteration fails, it's a single value
+		info "Events is not a list, treating as single value";
+		if(events_data.containsKey("value"))
+		{
+			selected_events.add(events_data.get("value"));
+		}
+		else
+		{
+			selected_events.add(events_data);
+		}
+	}
+}
+info "Selected Events: " + selected_events;
+
+// If no events selected, use default events
+if(selected_events.size() == 0)
+{
+	selected_events.add("TaskCreated");
+	selected_events.add("TaskDeleted");
+	selected_events.add("TaskStatusChanged");
+	selected_events.add("CommentAdded");
+	info "No events selected, using default events: " + selected_events;
+}
+
+try
+{
+	// Get user's Wrike account
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(db.get("status") != "SUCCESS" || db.get("list").size() == 0)
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		response.put("text","⚠️ Please connect your Wrike account first using /wrike command.");
+		return response;
+	}
+	account_id = db.get("list").get(0).get("accountid");
+
+	// Get user's ZAPI key if it exists, otherwise generate a new one
+	query_zapikey = Map();
+	query_zapikey.put("criteria","userid=" + user.get("id"));
+	db_zapikey = zoho.cliq.getRecords("wrikezapikey",query_zapikey);
+	
+	zapikey = "";
+	if(db_zapikey.get("list").size() > 0)
+	{
+		zapikey = db_zapikey.get("list").get(0).get("zapikey");
+		info "Using existing ZAPI key";
+	}
+	else
+	{
+		// Generate a new ZAPI key (timestamp + random number)
+		zapikey = zoho.currenttime.toString("yyyyMMddHHmmss") + randomNumber(100000,999999);
+		info "Generated new ZAPI key: " + zapikey;
+		
+		// Store it in database
+		zapikey_data = Map();
+		zapikey_data.put("userid", user.get("id"));
+		zapikey_data.put("zapikey", zapikey);
+		zapikey_save = zoho.cliq.createRecord("wrikezapikey", zapikey_data);
+		info "ZAPI key saved: " + zapikey_save;
+	}
+
+	// Webhook URL for Zoho Cliq - Production webhook URL with ZAPI key
+	APPID = "8271";
+	APPKEY = "ODI3MS05MjU5YTM3Ni0zMzZlLTQ4NTEtYTAyYi0yYTlhZTY3MTRkM2U=";
+	webhook_url = "https://cliq.zoho.com/api/v2/applications/" + APPID + "/incoming?appkey=" + APPKEY + "&zapikey=" + zapikey;
+
+	info "Creating webhook for folder: " + folder_id;
+	info "Selected events to subscribe: " + selected_events;
+	info "Webhook URL with ZAPI key: " + webhook_url;
+
+	// Create webhook in Wrike for the specific folder
+	// IMPORTANT: Wrike API requires hookUrl in parameters and does NOT support events parameter
+	// According to Wrike API docs, webhooks receive ALL events by default
+	// We filter events in the Incoming_Webhook_Handler based on user's selection
+
+	webhook_payload = Map();
+	webhook_payload.put("hookUrl", webhook_url);
+
+	info "Creating webhook with payload: " + webhook_payload;
+
+	webhook_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/folders/" + folder_id + "/webhooks"
+		type :POST
+		parameters:webhook_payload
+		connection:"wrike"
+	];
+	info webhook_response;
+	webhook_id = "";
+	webhook_status = "";
+	if(webhook_response.containsKey("data") && webhook_response.get("data").size() > 0)
+	{
+		webhook_data = webhook_response.get("data").get(0);
+		webhook_id = webhook_data.get("id");
+
+		// Check webhook status
+		if(webhook_data.containsKey("status"))
+		{
+			webhook_status = webhook_data.get("status");
+		}
+
+		info "Webhook created successfully with ID: " + webhook_id;
+		info "Webhook status: " + webhook_status;
+		info "Full webhook data: " + webhook_data;
+	}
+	else
+	{
+		info "ERROR: Webhook creation failed or returned no data";
+		info "Webhook response: " + webhook_response;
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Webhook Creation Failed");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Could not create webhook in Wrike. Please check:\n\n1. You have webhook permissions in Wrike\n2. The folder ID is valid\n3. Your Wrike connection is active\n\nError details: " + webhook_response);
+		return response;
+	}
+	// Build metadata JSON with ALL mapping details
+	metadata = Map();
+	metadata.put("accountid",account_id);
+	metadata.put("channelid",channel_id);
+	metadata.put("folderid",folder_id);
+	metadata.put("foldername",folder_name);
+	metadata.put("events",selected_events);
+	metadata.put("mappeddate",zoho.currenttime.toString("yyyy-MM-dd"));
+	metadata.put("mappedby",user.get("first_name") + " " + user.get("last_name"));
+	// Convert metadata to JSON string
+	metadata_json = metadata.toString();
+	info "Metadata to store: " + metadata_json;
+	// Store channel mapping in database
+	mapping_data = Map();
+	mapping_data.put("userid",user.get("id"));
+	mapping_data.put("channelid",channel_id);
+	mapping_data.put("channeluniquename",channel_unique_name);
+	mapping_data.put("webhookid",webhook_id);
+	mapping_data.put("metadata",metadata_json);
+	info "Attempting to save mapping data: " + mapping_data;
+	// Save to wrikechannelmapping table
+	save_result = zoho.cliq.createRecord("wrikechannelmapping",mapping_data);
+	info "Database save result: " + save_result;
+	// Check if save was successful
+	if(save_result.containsKey("status") && save_result.get("status") == "SUCCESS")
+	{
+		info "✓ Mapping saved successfully to database";
+	}
+	else
+	{
+		info "✗ ERROR: Database save failed!";
+		info "Save result: " + save_result;
+
+		// Check if it's a duplicate entry error
+		if(save_result.containsKey("code") && save_result.get("code") == "platform_storage_unique_key_constraint_violated")
+		{
+			// Delete the webhook we just created since we can't save the mapping
+			try
+			{
+				delete_webhook = invokeurl
+				[
+					url :"https://www.wrike.com/api/v4/webhooks/" + webhook_id
+					type :DELETE
+					connection:"wrike"
+				];
+				info "Webhook deleted due to duplicate mapping: " + delete_webhook;
+			}
+			catch (e)
+			{
+				info "Error deleting webhook: " + e;
+			}
+
+			// Return user-friendly duplicate message
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			card = Map();
+			card.put("title","Channel Already Mapped");
+			card.put("theme","modern-inline");
+			response.put("card",card);
+			response.put("text","❗ This channel is already mapped to a Wrike folder.\n\nEach channel can only be mapped once. If you want to change the mapping, please unmap the existing one first using the **Notifications > Un Map Channel** menu.");
+			return response;
+		}
+
+		// For other database errors, show generic error
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Partial Success");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Webhook created in Wrike, but failed to save mapping to database.\n\nWebhook ID: " + webhook_id + "\n\nPlease contact your administrator to check the 'wrikechannelmapping' database table.\n\nError: " + save_result);
+		return response;
+	}
+
+	// Post notification to the channel
+	try
+	{
+		// Build events list for display
+		events_text = "";
+		for each event in selected_events
+		{
+			event_display = event.replaceAll("Task","Task ");
+			event_display = event_display.replaceAll("Comment","Comment ");
+			events_text = events_text + "✅ " + event_display + "\n";
+		}
+
+		// Build channel notification message
+		channel_response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		channel_response.put("bot",bot);
+		channel_card = Map();
+		channel_card.put("theme","modern-inline");
+		channel_response.put("card",channel_card);
+		channel_response.put("text","Hi all 👋\n\n[" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") has mapped this channel with the folder **" + folder_name + "**\n\nYou'll be notified in this channel about the following events:\n\n" + events_text);
+
+		// Post message to channel using unique_name if available
+		if(channel_unique_name != "")
+		{
+			channel_message = zoho.cliq.postToChannel(channel_unique_name,channel_response,"cliqwebhook");
+			info "Channel notification posted: " + channel_message;
+
+			// Get channel info to create thread
+			try
+			{
+				channel_info = invokeurl
+				[
+					url :"https://cliq.zoho.com/api/v2/channels/" + channel_id
+					type :GET
+					connection:"cliqwebhook"
+				];
+				info "Channel info: " + channel_info;
+
+				if(channel_info.containsKey("last_message_info"))
+				{
+					last_message_id = channel_info.get("last_message_info").get("message_id");
+					info "Last message ID: " + last_message_id;
+
+					// Update database with thread ID
+					query = Map();
+					query.put("criteria","webhookid=" + webhook_id);
+					db_mapping = zoho.cliq.getRecords("wrikechannelmapping",query);
+					if(db_mapping.get("status") == "SUCCESS" && db_mapping.get("list").size() > 0)
+					{
+						record_id = db_mapping.get("list").get(0).get("id");
+						query_update = Map();
+						query_update.put("threadid",last_message_id);
+						db_update = zoho.cliq.updateRecord("wrikechannelmapping",record_id,query_update);
+						info "Thread ID updated: " + db_update;
+					}
+
+					// Create thread for notifications
+					folder_short_name = folder_name;
+					if(folder_short_name.length() >= 25)
+					{
+						folder_short_name = folder_short_name.substring(0,23) + "..";
+					}
+					thread_name = folder_short_name + " Wrike Notification Thread";
+
+					parameters = Map();
+					parameters.put("text",thread_name + " Created");
+					parameters.put("post_in_parent",true);
+					parameters.put("thread_message_id",last_message_id);
+					parameters.put("thread_title",thread_name);
+					headers = Map();
+					headers.put("Content-Type","application/json");
+
+					// Note: Commenting out thread creation as bot unique name may vary
+					// Thread will be created automatically when first notification is posted
+					// create_thread = invokeurl
+					// [
+					// 	url :"https://cliq.zoho.com/api/v2/channelsbyname/" + channel_unique_name + "/message?bot_unique_name=wrikebot"
+					// 	type :POST
+					// 	parameters:toString(parameters)
+					// 	headers:headers
+					// 	connection:"cliqwebhook"
+					// ];
+					// info "Thread created: " + create_thread;
+					info "Thread ID saved, will be used for posting notifications";
+				}
+			}
+			catch (e)
+			{
+				info "Error creating thread: " + e;
+				// Continue anyway - notification was posted
+			}
+		}
+		else
+		{
+			// Fallback to postToChannel with just channel_id
+			post_response = zoho.cliq.postToChannel(channel_id, channel_response.get("text"));
+			info "Channel notification posted (fallback): " + post_response;
+		}
+	}
+	catch (e)
+	{
+		info "Error posting to channel: " + e;
+		// Continue anyway - mapping was successful
+	}
+
+	response = Map();	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Channel Mapping Successful! 🔗");
+	card.put("theme","modern-inline");
+	card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("card",card);
+	message_text = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n";
+	message_text = message_text + "✅ Successfully mapped this channel to Wrike folder: **" + folder_name + "**\n\n";
+	message_text = message_text + "📢 **Webhook Notifications Enabled for:**\n";
+	for each event in selected_events
+	{
+		event_display = event.replaceAll("Task","Task ");
+		event_display = event_display.replaceAll("Comment","Comment ");
+		message_text = message_text + "• " + event_display + "\n";
+	}
+	message_text = message_text + "\n**Webhook Details:**\n";
+	message_text = message_text + "• Webhook ID: `" + webhook_id + "`\n";
+	if(webhook_status != "" && webhook_status != null)
+	{
+		message_text = message_text + "• Status: " + webhook_status + "\n";
+	}
+	message_text = message_text + "\nAll updates from this folder will now appear in this channel automatically!";
+	response.put("text",message_text);
+	return response;
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Mapping Failed");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Could not create webhook. Error: " + e + "\n\nPlease make sure you have permissions to create webhooks in Wrike.");
+	return response;
+}
+return Map();

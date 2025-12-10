@@ -1,0 +1,172 @@
+
+form_data = form.get("values");
+
+// Extract parent_task_id
+parent_task_value = form_data.get("parent_task_id");
+if(parent_task_value.containsKey("value"))
+{
+	parent_task_id = parent_task_value.get("value");
+}
+else
+{
+	parent_task_id = parent_task_value;
+}
+
+// Extract folder_id (we need this to create the subtask)
+folder_value = form_data.get("folder_id");
+if(folder_value.containsKey("value"))
+{
+	folder_id = folder_value.get("value");
+}
+else
+{
+	folder_id = folder_value;
+}
+
+subtask_title = form_data.get("subtask_title");
+description = form_data.get("description");
+due_date = form_data.get("due_date");
+assignee_id = "";
+if(form_data.containsKey("assignee") && form_data.get("assignee") != null)
+{
+	assignee_value = form_data.get("assignee");
+	if(assignee_value.containsKey("value"))
+	{
+		assignee_id = assignee_value.get("value");
+	}
+	else
+	{
+		assignee_id = assignee_value;
+	}
+}
+
+// Validate that a parent task was selected
+if(parent_task_id == "" || parent_task_id == null || parent_task_id == "none")
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Invalid Selection");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Please select a folder first, then choose a valid parent task from the dropdown.\n\nIf no tasks are shown, you need to create a task in that folder first before creating a subtask.");
+	return response;
+}
+
+try
+{
+	// In Wrike API, subtasks are created as regular tasks in the folder with a parent parameter
+	params_map = Map();
+	params_map.put("title", subtask_title);
+
+	// Add superTaskIds to make this a subtask
+	params_map.put("superTasks", [parent_task_id]);
+
+	if(description != null && description != "")
+	{
+		params_map.put("description", description);
+	}
+
+	// Add assignee only if it's not null or empty
+	if(assignee_id != "" && assignee_id != null)
+	{
+		params_map.put("responsibles", [assignee_id]);
+	}
+
+	if(due_date != null && due_date != "")
+	{
+		dates_map = Map();
+		dates_map.put("due", due_date);
+		params_map.put("dates", dates_map);
+	}
+
+	// Create subtask in the same folder as parent task, with superTasks parameter
+	info "Creating subtask at: https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks";
+	info "Parameters: " + params_map;
+
+	response_wrike = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks"
+		type :POST
+		parameters:params_map
+		connection:"wrike"
+	];
+
+	info response_wrike;
+	
+	if(response_wrike.containsKey("data") && response_wrike.get("data").size() > 0)
+	{
+		subtask_data = response_wrike.get("data").get(0);
+		subtask_id = subtask_data.get("id");
+		subtask_permalink = subtask_data.get("permalink");
+
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Subtask Created ✅");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+
+		// Add View Subtask button
+		buttonsList = list();
+		buttonsList0 = Map();
+		buttonsList0.put("label","View Subtask");
+		buttonsList0.put("type","+");
+		action = Map();
+		action.put("type","open.url");
+		data = Map();
+		data.put("web",subtask_permalink);
+		action.put("data",data);
+		buttonsList0.put("action",action);
+		buttonsList.add(buttonsList0);
+		response.put("buttons",buttonsList);
+
+		// Build success message
+		success_msg = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n✅ Successfully created subtask:\n\n";
+		success_msg = success_msg + "Subtask Title: " + subtask_title + "\n";
+
+		if(description != null && description != "")
+		{
+			success_msg = success_msg + "Description: " + description + "\n";
+		}
+
+		if(assignee_id != "" && assignee_id != null && form_data.containsKey("assignee"))
+		{
+			assignee_label = form_data.get("assignee").get("label");
+			success_msg = success_msg + "Assigned To: " + assignee_label + "\n";
+		}
+
+		if(due_date != null && due_date != "")
+		{
+			success_msg = success_msg + "Due Date: " + due_date + "\n";
+		}
+
+		response.put("text",success_msg);
+		return response;
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		response.put("bot",bot);
+		response.put("text","⚠️ Could not create subtask. Please try again.");
+		return response;
+	}
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	response.put("bot",bot);
+	response.put("text","⚠️ Error creating subtask: " + e);
+	return response;
+}
+return Map();
+

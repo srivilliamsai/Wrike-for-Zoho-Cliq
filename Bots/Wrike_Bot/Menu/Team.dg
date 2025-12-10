@@ -1,0 +1,165 @@
+
+try
+{
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(db.get("status") == "SUCCESS")
+	{
+		if(db.get("list").size() == 0)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Connect Account");
+			buttonsList0.put("type","+");
+			action = Map();
+			action.put("type","open.url");
+			data = Map();
+			data.put("web","https://www.wrike.com/");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList.add(buttonsList0);
+			response.put("buttons",buttonsList);
+			response.put("text","Hey " + user.get("first_name") + " ! Please connect your Wrike account first using /wrike command.");
+			return response;
+		}
+	}
+
+	// Submenu 1: Team Members
+	if(sub_action.containsIgnoreCase("Team Members"))
+	{
+		contacts_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/contacts"
+			type :GET
+			connection:"wrike"
+		];
+		
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Team Directory 👥");
+		card.put("theme","modern-inline");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+		
+		slidesList = list();
+		if(contacts_response.containsKey("data"))
+		{
+			for each contact in contacts_response.get("data")
+			{
+				if(contact.get("type") == "Person")
+				{
+					slidesList0 = Map();
+					slidesList0.put("type","label");
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					slidesList0.put("title",contact_name);
+					
+					dataList = list();
+					if(contact.containsKey("profiles"))
+					{
+						profiles = contact.get("profiles");
+						if(profiles.size() > 0 && profiles.get(0).containsKey("email"))
+						{
+							dataList0 = Map();
+							dataList0.put("Email",profiles.get(0).get("email"));
+							dataList.add(dataList0);
+						}
+						if(profiles.size() > 0 && profiles.get(0).containsKey("role"))
+						{
+							dataList1 = Map();
+							dataList1.put("Role",profiles.get(0).get("role"));
+							dataList.add(dataList1);
+						}
+					}
+					
+					slidesList0.put("data",dataList);
+					slidesList.add(slidesList0);
+				}
+			}
+			response.put("slides",slidesList);
+			response.put("text","Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\nHere's your team directory:");
+		}
+		else
+		{
+			response.put("text","No team members found.");
+		}
+		
+		return response;
+	}
+
+	// Submenu 2: Add Comment
+	if(sub_action.containsIgnoreCase("Add Comment"))
+	{
+		// Get spaces
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+		
+		space_options = List();
+		if(spaces_response.containsKey("data"))
+		{
+			for each space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+				
+				// Get space avatar
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+				
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				space_options.add(option);
+			}
+		}
+
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":space_options});
+		// folder_id will be added dynamically by Form_Change_Handler when space is selected
+		// task_id will be added dynamically by Form_Change_Handler when folder is selected
+		// comment will be added dynamically by Form_Change_Handler when task is selected
+
+		form = {"type":"form","title":"Add Comment 💬","name":"form","hint":"Add a comment to a task","version":1,"button_label":"Add Comment","actions":{"submit":{"type":"invoke.function","name":"addcomment"}},"inputs":inputs};
+		return form;
+	}
+
+
+	return Map();
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Oops! Something Went Wrong!");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Error: " + e + "\n\nPlease try again or contact your administrator.");
+	return response;
+}
+return Map();
+

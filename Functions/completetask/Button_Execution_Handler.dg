@@ -1,0 +1,68 @@
+
+
+info arguments;
+
+// Handle different argument formats
+task_id = "";
+if(arguments != null)
+{
+	// Try direct task_id first
+	if(arguments.containsKey("task_id"))
+	{
+		task_id = arguments.get("task_id");
+	}
+	// Try key format (task_id|XXX)
+	else if(arguments.containsKey("key"))
+	{
+		key = arguments.get("key");
+		if(key != null && key.indexOf("|") >= 0)
+		{
+			task_id = key.subString(key.indexOf("|") + 1);
+		}
+	}
+}
+
+info "Task ID to complete: " + task_id;
+
+parameters = Map();
+parameters.put("status","Completed");
+
+headers = Map();
+headers.put("Content-Type","application/json");
+
+task = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/tasks/" + task_id
+	type :PUT
+	parameters:toString(parameters)
+	headers:headers
+	connection:"wrike"
+];
+
+info task;
+
+if(task.containskey("data"))
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Task Completed ✅");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","Great job! Task has been marked as completed! 🎉");
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+return Map();

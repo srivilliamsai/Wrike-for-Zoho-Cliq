@@ -1,0 +1,179 @@
+
+form_data = form.get("values");
+info "Form data: " + form_data;
+
+// Extract folder name - try different field names
+folder_name = null;
+if(form_data.containsKey("folder_name"))
+{
+	folder_name = form_data.get("folder_name");
+}
+else if(form_data.containsKey("title"))
+{
+	folder_name = form_data.get("title");
+}
+
+info "Folder name: " + folder_name;
+
+description = form_data.get("description");
+
+// Extract space_id - try both field names
+space_value = null;
+if(form_data.containsKey("space_id"))
+{
+	space_value = form_data.get("space_id");
+}
+else if(form_data.containsKey("parent_folder"))
+{
+	space_value = form_data.get("parent_folder");
+}
+
+parent_folder = "";
+parent_folder_label = "";
+
+if(space_value != null && space_value.containsKey("value"))
+{
+	parent_folder = space_value.get("value");
+	parent_folder_label = space_value.get("label");
+}
+else if(space_value != null)
+{
+	parent_folder = space_value;
+	parent_folder_label = "Selected Space";
+}
+
+info "Space ID: " + parent_folder;
+
+// Build parameters as Map
+params_map = Map();
+params_map.put("title", folder_name);
+if(description != null && description != "")
+{
+	params_map.put("description", description);
+}
+
+// Get space details to find the root folder
+space_response = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/spaces/" + parent_folder
+	type :GET
+	connection:"wrike"
+];
+
+info "Space response: " + space_response;
+
+// The correct way to create a folder in a space is to use the /folders endpoint
+// with the parent parameter set to the space's root folder ID
+// If no root folder exists, use the space parameter to create it in the space
+root_folder_id = "";
+
+if(space_response.containsKey("data") && space_response.get("data").size() > 0)
+{
+	space_data = space_response.get("data").get(0);
+	
+	// Check if space has childIds (root folders)
+	if(space_data.containsKey("childIds") && space_data.get("childIds").size() > 0)
+	{
+		// Use the first child as the root folder
+		root_folder_id = space_data.get("childIds").get(0);
+		info "Using root folder ID: " + root_folder_id;
+	}
+}
+
+// Create folder using /folders endpoint
+api_url = "https://www.wrike.com/api/v4/folders";
+
+// If space has a root folder, use it as parent
+if(root_folder_id != "")
+{
+	params_map.put("parent", root_folder_id);
+}
+// If no root folder, we'll create in account root and then move to space
+
+info "Creating folder at: " + api_url;
+info "Parameters: " + params_map;
+
+folder = invokeurl
+[
+	url :api_url
+	type :POST
+	parameters:params_map
+	connection:"wrike"
+];
+
+info folder;
+
+if(folder.containskey("data"))
+{
+	folder_data = folder.get("data").get(0);
+	folder_id = folder_data.get("id");
+	
+	// If we created in account root (no root_folder_id), move it to the space
+	if(root_folder_id == "")
+	{
+		info "Moving folder to space: " + parent_folder;
+		
+		// Update folder to add the space as parent
+		move_params = Map();
+		move_params.put("addParents", [parent_folder]);
+		
+		move_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/folders/" + folder_id
+			type :PUT
+			parameters:move_params
+			connection:"wrike"
+		];
+		
+		info "Move response: " + move_response;
+	}
+	
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Folder Created ✅");
+	card.put("theme","modern-inline");
+	card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("card",card);
+	buttonsList = list();
+	buttonsList0 = Map();
+	buttonsList0.put("label","View Folder");
+	buttonsList0.put("type","+");
+	action = Map();
+	action.put("type","open.url");
+	data = Map();
+	data.put("web",folder_data.get("permalink"));
+	action.put("data",data);
+	buttonsList0.put("action",action);
+	buttonsList.add(buttonsList0);
+	response.put("buttons",buttonsList);
+
+	// Build success message
+	success_msg = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n✅ Successfully created folder:\n\n";
+	success_msg = success_msg + "Space: " + parent_folder_label + "\n";
+	success_msg = success_msg + "Folder Name: " + folder_name + "\n";
+	if(description != null && description != "")
+	{
+		success_msg = success_msg + "Description: " + description + "\n";
+	}
+
+	response.put("text",success_msg);
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+return Map();

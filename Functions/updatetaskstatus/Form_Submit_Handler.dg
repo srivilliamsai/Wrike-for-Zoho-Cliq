@@ -1,0 +1,238 @@
+
+form_data = form.get("values");
+info form_data;
+
+// Extract task_id with null checking
+task_id_value = form_data.get("task_id");
+if(task_id_value == null)
+{
+	banner = {"text":"Please select a task to update status.","status":"failure","type":"banner"};
+	return banner;
+}
+
+// Handle different task_id structures
+task_id = "";
+task_title = "";
+try
+{
+	if(task_id_value.containsKey("value"))
+	{
+		task_id = task_id_value.get("value");
+		task_title = task_id_value.get("label");
+	}
+	else
+	{
+		task_id = task_id_value;
+		task_title = "Selected Task";
+	}
+}
+catch (e)
+{
+	task_id = task_id_value;
+	task_title = "Selected Task";
+}
+
+// Validate task_id is not empty or "none" (placeholder) or "no_tasks"
+if(task_id == null || task_id == "" || task_id == "none" || task_id == "no_tasks")
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Invalid Selection ⚠️");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Please select a space first, then choose a valid folder/project from the dropdown, and finally select a task.\n\nIf no folders are shown, you need to create a folder/project in that space first.\n\nIf no tasks are shown, you need to create a task in that folder first before updating status.\n\nUse the Workspace menu to create folders and tasks.");
+	return response;
+}
+
+// Extract status with null checking
+status_value = form_data.get("new_status");
+if(status_value == null)
+{
+	banner = {"text":"Please select a status.","status":"failure","type":"banner"};
+	return banner;
+}
+
+status = "";
+try
+{
+	if(status_value.containsKey("value"))
+	{
+		status = status_value.get("value");
+	}
+	else
+	{
+		status = status_value;
+	}
+}
+catch (e)
+{
+	status = status_value;
+}
+
+parameters = Map();
+parameters.put("status",status);
+
+headers = Map();
+headers.put("Content-Type","application/json");
+
+// First get the task details to retrieve space, folder, and due date info
+task_details = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/tasks/" + task_id + "?fields=[\"parentIds\",\"spaceId\"]"
+	type :GET
+	connection:"wrike"
+];
+
+info "Task details: " + task_details;
+
+// Now update the task status
+task = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/tasks/" + task_id
+	type :PUT
+	parameters:toString(parameters)
+	headers:headers
+	connection:"wrike"
+];
+
+info task;
+
+if(task.containskey("data"))
+{
+	updated_task = task.get("data").get(0);
+
+	// Initialize all variables
+	space_name = "";
+	folder_name = "";
+	is_project = false;
+	due_date_text = "";
+
+	// Get space name
+	if(task_details.containsKey("data") && task_details.get("data").size() > 0)
+	{
+		task_data = task_details.get("data").get(0);
+
+		if(task_data.containsKey("spaceId") && task_data.get("spaceId") != null && task_data.get("spaceId") != "")
+		{
+			space_id = task_data.get("spaceId");
+			try
+			{
+				space_response = invokeurl
+				[
+					url :"https://www.wrike.com/api/v4/spaces/" + space_id
+					type :GET
+					connection:"wrike"
+				];
+
+				if(space_response.containsKey("data") && space_response.get("data").size() > 0)
+				{
+					space_name = space_response.get("data").get(0).get("title");
+				}
+			}
+			catch (e)
+			{
+				info "Error fetching space: " + e;
+			}
+		}
+
+		// Get folder/project name
+		if(task_data.containsKey("parentIds") && task_data.get("parentIds") != null && task_data.get("parentIds").size() > 0)
+		{
+			folder_id = task_data.get("parentIds").get(0);
+			try
+			{
+				folder_response = invokeurl
+				[
+					url :"https://www.wrike.com/api/v4/folders/" + folder_id
+					type :GET
+					connection:"wrike"
+				];
+
+				if(folder_response.containsKey("data") && folder_response.get("data").size() > 0)
+				{
+					folder = folder_response.get("data").get(0);
+					folder_name = folder.get("title");
+
+					// Check if it's a project
+					if(folder.containsKey("project") && folder.get("project") != null)
+					{
+						is_project = true;
+					}
+				}
+			}
+			catch (e)
+			{
+				info "Error fetching folder: " + e;
+			}
+		}
+	}
+
+	// Get due date
+	if(updated_task.containsKey("dates") && updated_task.get("dates") != null && updated_task.get("dates").containsKey("due"))
+	{
+		due_date_full = updated_task.get("dates").get("due");
+		due_date_only = due_date_full.subString(0,10);
+		due_date_text = due_date_only;
+	}
+
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Task Status Updated ✅");
+	card.put("theme","modern-inline");
+	card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("card",card);
+
+	// Build detailed message
+	message_text = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n";
+	message_text = message_text + "Task Status Updated Successfully!\n\n";
+
+	if(space_name != "")
+	{
+		message_text = message_text + "Space: " + space_name + "\n";
+	}
+
+	if(folder_name != "")
+	{
+		if(is_project)
+		{
+			message_text = message_text + "Project: " + folder_name + "\n";
+		}
+		else
+		{
+			message_text = message_text + "Folder: " + folder_name + "\n";
+		}
+	}
+
+	message_text = message_text + "Task: " + task_title + "\n";
+	message_text = message_text + "New Status: " + status + "\n";
+
+	if(due_date_text != "")
+	{
+		message_text = message_text + "Due Date: " + due_date_text + "\n";
+	}
+
+	response.put("text",message_text);
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+return Map();

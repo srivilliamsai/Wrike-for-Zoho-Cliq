@@ -1,0 +1,296 @@
+
+form_data = form.get("values");
+info form_data;
+
+if(form_data.get("folder_id") == null)
+{
+	info "error banner - no folder selected";
+	banner = {"text":"Please select a Folder/Project to view tasks.","status":"failure","type":"banner"};
+	return banner;
+}
+
+folder_id = form_data.get("folder_id").get("value");
+folder_name = form_data.get("folder_id").get("label");
+
+// Validate folder_id is not empty or placeholder values
+if(folder_id == null || folder_id == "" || folder_id == "none" || folder_id == "no_folders")
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Invalid Selection ⚠️");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Please select a space first, then choose a valid folder/project from the dropdown.\n\nIf no folders are shown, you need to create a folder/project in that space first.\n\nUse the Workspace menu to create folders and tasks.");
+	return response;
+}
+
+// Detect if it's a folder or project and remove prefix
+folder_type = "Folder";
+if(folder_name.indexOf("[Folder] ") == 0)
+{
+	folder_name = folder_name.subString(9);
+	folder_type = "Folder";
+}
+else if(folder_name.indexOf("[Project] ") == 0)
+{
+	folder_name = folder_name.subString(10);
+	folder_type = "Project";
+}
+
+tasks_response = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks?fields=[\"description\",\"responsibleIds\"]"
+	type :GET
+	connection:"wrike"
+];
+
+info tasks_response;
+
+if(tasks_response.containskey("data"))
+{
+	tasks = tasks_response.get("data");
+
+	if(tasks.size() != 0)
+	{
+		// Fetch all contacts once for name lookup
+		contacts_map = Map();
+		try
+		{
+			contacts_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/contacts"
+				type :GET
+				connection:"wrike"
+			];
+			
+			info "Contacts response: " + contacts_response;
+			
+			if(contacts_response.containsKey("data"))
+			{
+				for each contact in contacts_response.get("data")
+				{
+					contact_id = contact.get("id");
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					contacts_map.put(contact_id, contact_name);
+				}
+			}
+			
+			info "Contacts map size: " + contacts_map.size();
+			info "Contacts map: " + contacts_map;
+		}
+		catch (e)
+		{
+			info "Error fetching contacts: " + e;
+		}
+		
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Tasks in " + folder_name + " 📋");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		slidesList = list();
+		i = 0;
+
+		for each  task in tasks
+		{
+			task_title = task.get("title");
+			if(task_title.length() >= 50)
+			{
+				task_title = task_title.subString(0,47) + "..";
+			}
+
+			description = "";
+			if(task.get("description") != null && task.get("description") != "")
+			{
+				description = task.get("description");
+				
+				// Remove HTML tags (Wrike returns description with HTML)
+				description = description.replaceAll("<br />", " ");
+				description = description.replaceAll("<br>", " ");
+				description = description.replaceAll("<[^>]*>", "");
+				
+				if(description.length() >= 50)
+				{
+					description = description.subString(0,47) + "..";
+				}
+			}
+
+			// Get status
+			status = task.get("status");
+			if(status == null)
+			{
+				status = "Active";
+			}
+
+			// Get dates
+			due_date = "-";
+			if(task.containskey("dates"))
+			{
+				dates = task.get("dates");
+				if(dates.containskey("due"))
+				{
+					due_date = dates.get("due");
+					if(due_date.length() > 10)
+					{
+						due_date = due_date.subString(0,10);
+					}
+				}
+			}
+
+			// Get responsibles (assignees) - lookup from cached contacts
+			responsibles_names = "";
+			if(task.containskey("responsibleIds") && task.get("responsibleIds").size() > 0)
+			{
+				responsible_ids = task.get("responsibleIds");
+				info "Task '" + task_title + "' has responsible IDs: " + responsible_ids;
+				responsible_names_list = List();
+				
+				for each  responsible_id in responsible_ids
+				{
+					info "Looking up ID: " + responsible_id;
+					if(contacts_map.containsKey(responsible_id))
+					{
+						info "Found name: " + contacts_map.get(responsible_id);
+						responsible_names_list.add(contacts_map.get(responsible_id));
+					}
+					else
+					{
+						info "ID not found in contacts map: " + responsible_id;
+					}
+				}
+				
+				// Join names with comma
+				if(responsible_names_list.size() > 0)
+				{
+					for each  name in responsible_names_list
+					{
+						responsibles_names = responsibles_names + name + ", ";
+					}
+					// Remove trailing comma
+					if(responsibles_names.length() >= 2)
+					{
+						responsibles_names = responsibles_names.substring(0,responsibles_names.length() - 2);
+					}
+				}
+			}
+			else
+			{
+				info "Task '" + task_title + "' has no responsible IDs";
+			}
+			
+			if(responsibles_names == "")
+			{
+				responsibles_names = "Unassigned";
+			}
+			
+			info "Final responsibles_names: " + responsibles_names;
+
+			// Add title and description slide
+			slidesList0 = Map();
+			slidesList0.put("type","text");
+			slidesList0.put("title",task_title);
+			if(description != "")
+			{
+				slidesList0.put("data","Description: " + description);
+			}
+			else
+			{
+				slidesList0.put("data","No description");
+			}
+			slidesList.add(slidesList0);
+
+			// Add details slide
+			slidesList1 = Map();
+			slidesList1.put("type","label");
+			dataList = list();
+			dataList0 = Map();
+			dataList0.put("Status",status);
+			dataList.add(dataList0);
+			dataList1 = Map();
+			dataList1.put("Due on",due_date);
+			dataList.add(dataList1);
+			dataList2 = Map();
+			dataList2.put("Assigned to",responsibles_names);
+			dataList.add(dataList2);
+			slidesList1.put("data",dataList);
+
+			// Add buttons
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","View Task");
+			action = Map();
+			action.put("type","open.url");
+			data = Map();
+			data.put("web",task.get("permalink"));
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList.add(buttonsList0);
+
+			// Function button for more details
+			buttonsList1 = Map();
+			buttonsList1.put("label","More Details");
+			buttonsList1.put("type","+");
+			action = Map();
+			action.put("type","invoke.function");
+			data = Map();
+			data.put("name","viewtaskdetails");
+			action.put("data",data);
+			buttonsList1.put("action",action);
+			buttonsList1.put("key","task_id|" + task.get("id"));
+			buttonsList.add(buttonsList1);
+
+			slidesList1.put("buttons",buttonsList);
+			slidesList.add(slidesList1);
+
+			i = i + 1;
+			if(i == 10)
+			{
+				break;
+			}
+		}
+
+		response.put("slides",slidesList);
+		response.put("text",folder_type + ": " + folder_name + "\n\nShowing " + i + " task(s)");
+		info response;
+		return response;
+	}
+	else
+	{
+		info "no tasks";
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","No Tasks Found! 📝");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","You don't have any tasks yet in this folder!\nUse `/wrike Create a Task` to create your first task and start organizing your day! 📅💪");
+		info response;
+		return response;
+	}
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+
+return Map();

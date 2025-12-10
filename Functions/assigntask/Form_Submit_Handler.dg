@@ -1,0 +1,123 @@
+
+form_data = form.get("values");
+info form_data;
+
+if(form_data.get("task_id") == null)
+{
+	banner = {"text":"Please select a task to assign.","status":"failure","type":"banner"};
+	return banner;
+}
+
+task_id_value = form_data.get("task_id").get("value");
+task_title = form_data.get("task_id").get("label");
+
+// Validate task_id is not empty or placeholder values
+if(task_id_value == null || task_id_value == "" || task_id_value == "none" || task_id_value == "no_tasks")
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Invalid Selection ⚠️");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Please select a space first, then choose a valid folder/project from the dropdown, and finally select a task.\n\nIf no folders are shown, you need to create a folder/project in that space first.\n\nIf no tasks are shown, you need to create a task in that folder first before assigning.\n\nUse the Workspace menu to create folders and tasks.");
+	return response;
+}
+
+task_id = task_id_value;
+
+// Get assignees from form
+assignees = form_data.get("assignees");
+assignee_ids = List();
+if(assignees != null)
+{
+	for each  assignee in assignees
+	{
+		assignee_ids.add(assignee.get("value"));
+	}
+}
+
+// Build parameters for API call
+parameters = Map();
+// For updating existing tasks, use addResponsibles (not responsibles)
+parameters.put("addResponsibles",assignee_ids);
+
+info "Updating task with parameters: " + parameters;
+
+task = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/tasks/" + task_id
+	type :PUT
+	parameters:parameters
+	connection:"wrike"
+];
+
+info task;
+
+if(task.containskey("data"))
+{
+	// Build list of assigned person names
+	assignee_names = List();
+	for each assignee in assignees
+	{
+		assignee_names.add(assignee.get("label"));
+	}
+	
+	// Format the assignee names
+	assignee_text = "";
+	if(assignee_names.size() == 1)
+	{
+		assignee_text = assignee_names.get(0);
+	}
+	else if(assignee_names.size() == 2)
+	{
+		assignee_text = assignee_names.get(0) + " and " + assignee_names.get(1);
+	}
+	else
+	{
+		// More than 2 assignees - build comma-separated list
+		count = 0;
+		for each name in assignee_names
+		{
+			count = count + 1;
+			if(count < assignee_names.size())
+			{
+				assignee_text = assignee_text + name + ", ";
+			}
+			else
+			{
+				assignee_text = assignee_text + "and " + name;
+			}
+		}
+	}
+	
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Task Assigned ✅");
+	card.put("theme","modern-inline");
+	card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("card",card);
+	response.put("text","Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋 \n\nTask \"" + task_title + "\" has been assigned successfully!\n\n👤 **Assigned to:** " + assignee_text);
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+return Map();

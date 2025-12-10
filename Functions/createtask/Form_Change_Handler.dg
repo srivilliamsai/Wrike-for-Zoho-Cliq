@@ -1,0 +1,345 @@
+// Log the target object structure
+info "=== FORM CHANGE HANDLER TRIGGERED ===";
+info "Target object: " + target;
+info "Target keys: " + target.keys();
+
+// Get the changed field name
+change_field = target.get("name");
+info "Change field: " + change_field;
+
+// Get form data - handle different target object structures
+form_data = Map();
+
+if(target.containsKey("form") && target.get("form") != null)
+{
+	form_obj = target.get("form");
+	if(form_obj.containsKey("values") && form_obj.get("values") != null)
+	{
+		form_data = form_obj.get("values");
+		info "Form data from target.form.values: " + form_data;
+	}
+	else
+	{
+		info "Form object exists but has no values";
+		form_data.put(change_field, target.get("value"));
+	}
+}
+else
+{
+	// For the first change event, we only have the changed field's value
+	info "No form object in target - using target.value directly";
+	info "Target value: " + target.get("value");
+	form_data.put(change_field, target.get("value"));
+	info "Created form_data: " + form_data;
+}
+
+// Handle space_id change - populate folder dropdown
+if(change_field == "space_id")
+{
+	info "Processing space_id change";
+	info "Form data: " + form_data;
+
+	// Check if space_id exists and has a value
+	if(form_data.containsKey("space_id") && form_data.get("space_id") != null && form_data.get("space_id") != "")
+	{
+		space_value = form_data.get("space_id");
+		info "Space value object: " + space_value;
+
+		// Initialize space_id variable
+		space_id = "";
+
+		// Check if space_value is a Map with a "value" key (from form) or just the value itself
+		// Try to access as Map first
+		try
+		{
+			if(space_value.containsKey("value"))
+			{
+				space_id = space_value.get("value");
+			}
+			else
+			{
+				// It's the direct value (string)
+				space_id = space_value;
+			}
+		}
+		catch (e)
+		{
+			// If containsKey fails, it means space_value is a string, not a Map
+			space_id = space_value;
+		}
+
+		info "Space ID extracted: " + space_id;
+
+		// Validate that space_id is not empty
+		if(space_id == null || space_id == "")
+		{
+			info "Error: space_id is empty after extraction";
+			actions = list();
+			action_obj = Map();
+			action_obj.put("type", "update");
+			action_obj.put("name", "folder_id");
+			action_obj.put("options", [{"value":"","label":"Please select a valid space"}]);
+			actions.add(action_obj);
+			return {"type": "form_modification", "actions": actions};
+		}
+	}
+	else
+	{
+		info "Error: space_id is missing, null, or empty in form_data";
+		actions = list();
+		action_obj = Map();
+		action_obj.put("type", "update");
+		action_obj.put("name", "folder_id");
+		action_obj.put("options", [{"value":"","label":"Please select a space first"}]);
+		actions.add(action_obj);
+		return {"type": "form_modification", "actions": actions};
+	}
+
+	// Get space name first to strip it from folder names if needed
+	space_name = "";
+	try
+	{
+		space_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces/" + space_id
+			type :GET
+			connection:"wrike"
+		];
+
+		if(space_response.containsKey("data") && space_response.get("data").size() > 0)
+		{
+			space_name = space_response.get("data").get(0).get("title");
+			info "Space name: " + space_name;
+		}
+	}
+	catch (e)
+	{
+		info "Error fetching space name: " + e;
+	}
+
+	// Get folders and projects directly from the space using the space ID
+	// Use the /spaces/{spaceId}/folders endpoint to get all folders in the space
+	folders_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/spaces/" + space_id + "/folders"
+		type :GET
+		connection:"wrike"
+	];
+
+	info "Folders in space response: " + folders_response;
+
+	folder_options = List();
+
+	// Process folders from the response
+	if(folders_response.containsKey("data") && folders_response.get("data").size() > 0)
+	{
+		folders_data = folders_response.get("data");
+		info "Found " + folders_data.size() + " folders/projects in space";
+
+		for each folder in folders_data
+		{
+			// Skip if folder is in Recycle Bin
+			if(folder.containsKey("scope") && folder.get("scope") == "WsDeleted")
+			{
+				info "Skipping deleted folder: " + folder.get("title");
+				continue;
+			}
+
+			folder_name = folder.get("title");
+
+			// Skip the root folder (which has the same name as the space)
+			if(space_name != "" && folder_name == space_name)
+			{
+				info "Skipping root folder (same as space name): " + folder_name;
+				continue;
+			}
+
+			// Remove space name prefix if it exists in the folder name
+			// Common patterns: "Space / Folder", "Space - Folder", "Space: Folder"
+			if(space_name != "" && folder_name.contains(space_name))
+			{
+				// Try different separators
+				if(folder_name.contains(space_name + " / "))
+				{
+					folder_name = folder_name.replaceFirst(space_name + " / ", "");
+				}
+				else if(folder_name.contains(space_name + " - "))
+				{
+					folder_name = folder_name.replaceFirst(space_name + " - ", "");
+				}
+				else if(folder_name.contains(space_name + ": "))
+				{
+					folder_name = folder_name.replaceFirst(space_name + ": ", "");
+				}
+				else if(folder_name.contains(space_name + "/"))
+				{
+					folder_name = folder_name.replaceFirst(space_name + "/", "");
+				}
+			}
+
+			// Check if it's a project to add a label prefix
+			label_prefix = "";
+			if(folder.containsKey("project") && folder.get("project") != null)
+			{
+				label_prefix = "[Project] ";
+			}
+			else
+			{
+				label_prefix = "[Folder] ";
+			}
+
+			// Truncate folder name if too long (accounting for prefix)
+			if(folder_name.length() >= 40)
+			{
+				folder_name = folder_name.subString(0,37) + "..";
+			}
+
+			display_name = label_prefix + folder_name;
+
+			option = Map();
+			option.put("value",folder.get("id"));
+			option.put("label",display_name);
+			option.put("thumbnail","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			folder_options.add(option);
+
+			info "Added folder option: " + display_name + " (" + folder.get("id") + ")";
+		}
+	}
+	else
+	{
+		info "No folders found in API response or empty data array";
+	}
+
+	info "Total folder options found: " + folder_options.size();
+
+	if(folder_options.size() == 0)
+	{
+		folder_options.add({"value":"no_folders","label":"⚠️ No folders/projects in this space - Create one first"});
+	}
+
+	// Return the response in the correct format for updating a dropdown field
+	info "Returning folder options: " + folder_options;
+	
+	// Add the folder_id field dynamically after space selection
+	actions = list();
+	
+	// Build the input field configuration
+	folder_input = Map();
+	folder_input.put("name", "folder_id");
+	folder_input.put("label", "Folder/Project");
+	folder_input.put("placeholder", "Choose folder or project");
+	folder_input.put("trigger_on_change", true);
+	folder_input.put("multiple", false);
+	folder_input.put("mandatory", true);
+	folder_input.put("type", "dynamic_select");
+	folder_input.put("options", folder_options);
+	
+	// Add it after the space_id field
+	add_action = Map();
+	add_action.put("type", "add_after");
+	add_action.put("name", "space_id");
+	add_action.put("input", folder_input);
+	actions.add(add_action);
+	
+	return {"type": "form_modification", "actions": actions};
+}
+
+if(change_field == "folder_id")
+{
+	// Check if folder_id exists and has a value
+	if(form_data.containsKey("folder_id") && form_data.get("folder_id") != null && form_data.get("folder_id") != "")
+	{
+		folder_value = form_data.get("folder_id");
+		
+		// Extract folder_id based on type
+		// Try to access as Map first
+		try
+		{
+			if(folder_value.containsKey("value"))
+			{
+				folder_id = folder_value.get("value");
+			}
+			else
+			{
+				// It's the direct value (string)
+				folder_id = folder_value;
+			}
+		}
+		catch (e)
+		{
+			// If containsKey fails, it means folder_value is a string, not a Map
+			folder_id = folder_value;
+		}
+		
+		info "Folder ID: " + folder_id;
+		
+		// Validate folder_id is not empty
+		if(folder_id == null || folder_id == "")
+		{
+			info "Error: folder_id is empty";
+			return Map();
+		}
+	}
+	else
+	{
+		info "Error: folder_id is missing or null";
+		return Map();
+	}
+
+	// Get contacts for assignees
+	contacts = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/contacts"
+		type :GET
+		connection:"wrike"
+	];
+	info contacts;
+
+	contact_options = List();
+	if(contacts.containskey("data"))
+	{
+		contact_data = contacts.get("data");
+		for each  contact in contact_data
+		{
+			// Only include real users (Person type), exclude bots and groups
+			if(contact.get("type") == "Person")
+			{
+				contact_name = contact.get("firstName") + " " + contact.get("lastName");
+				if(contact_name.length() >= 50)
+				{
+					contact_name = contact_name.subString(0,47) + "..";
+				}
+				contact_id = contact.get("id");
+				contact_option = {"label":contact_name,"value":contact_id};
+				contact_options.add(contact_option);
+			}
+		}
+	}
+	info contact_options;
+
+	// Check if this is from message action
+	is_message_action = form_data.get("is_message_action");
+	info is_message_action;
+
+	actions = list();
+
+	// Add fields dynamically after folder selection (in reverse order since add_after adds them sequentially)
+	priority_options = List();
+	priority_options.add({"value":"High","label":"High Priority"});
+	priority_options.add({"value":"Normal","label":"Normal Priority"});
+	priority_options.add({"value":"Low","label":"Low Priority"});
+
+	actions.add({"type":"add_after","name":"task_title","input":{"name":"priority","label":"Priority","placeholder":"Select priority","multiple":false,"mandatory":false,"type":"select","options":priority_options}});
+	actions.add({"type":"add_after","name":"task_title","input":{"label":"Due Date","name":"due_date","placeholder":"Select due date","mandatory":false,"type":"date"}});
+	actions.add({"type":"add_after","name":"task_title","input":{"label":"Start Date","name":"start_date","placeholder":"Select start date","mandatory":false,"type":"date"}});
+	actions.add({"type":"add_after","name":"task_title","input":{"type":"dynamic_select","name":"assignees","placeholder":"Select assignees","label":"Assign To","mandatory":false,"multiple":true,"options":contact_options}});
+
+	if(is_message_action != "true")
+	{
+		actions.add({"type":"add_after","name":"task_title","input":{"label":"Description","name":"description","placeholder":"Task description","min_length":"0","max_length":"1000","mandatory":false,"type":"textarea"}});
+	}
+
+	return {"type":"form_modification","actions":actions};
+}
+
+return Map();

@@ -1,0 +1,231 @@
+
+
+info arguments;
+
+// Handle different argument formats
+task_id = "";
+if(arguments != null)
+{
+	// Try direct task_id first
+	if(arguments.containsKey("task_id"))
+	{
+		task_id = arguments.get("task_id");
+	}
+	// Try key format (task_id|XXX)
+	else if(arguments.containsKey("key"))
+	{
+		key = arguments.get("key");
+		info "Key found: " + key;
+		if(key != null && key.indexOf("|") >= 0)
+		{
+			task_id = key.subString(key.indexOf("|") + 1);
+			info "Extracted task_id: " + task_id;
+		}
+	}
+}
+
+if(task_id == null || task_id == "")
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Task ID not provided");
+	return response;
+}
+
+// Get task details (description and responsibleIds are returned by default)
+task_response = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/tasks/" + task_id
+	type :GET
+	connection:"wrike"
+];
+
+info task_response;
+
+if(task_response.containskey("data"))
+{
+	task = task_response.get("data").get(0);
+
+	task_title = task.get("title");
+	description = task.get("description");
+	if(description == null || description == "")
+	{
+		description = "No description";
+	}
+	else
+	{
+		// Remove HTML tags
+		description = description.replaceAll("<br />", " ");
+		description = description.replaceAll("<br>", " ");
+		description = description.replaceAll("<[^>]*>", "");
+	}
+
+	status = task.get("status");
+	if(status == null)
+	{
+		status = "Active";
+	}
+
+	// Get dates
+	start_date = "-";
+	due_date = "-";
+	if(task.containskey("dates"))
+	{
+		dates = task.get("dates");
+		if(dates.containskey("start"))
+		{
+			start_date = dates.get("start");
+			if(start_date.length() > 10)
+			{
+				start_date = start_date.subString(0,10);
+			}
+		}
+		if(dates.containskey("due"))
+		{
+			due_date = dates.get("due");
+			if(due_date.length() > 10)
+			{
+				due_date = due_date.subString(0,10);
+			}
+		}
+	}
+
+	// Get responsibles - fetch actual names
+	responsibles_names = "Unassigned";
+	if(task.containskey("responsibleIds") && task.get("responsibleIds").size() > 0)
+	{
+		responsible_ids = task.get("responsibleIds");
+		
+		// Fetch all contacts
+		contacts_map = Map();
+		try
+		{
+			contacts_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/contacts"
+				type :GET
+				connection:"wrike"
+			];
+			
+			if(contacts_response.containsKey("data"))
+			{
+				for each contact in contacts_response.get("data")
+				{
+					contact_id = contact.get("id");
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					contacts_map.put(contact_id, contact_name);
+				}
+			}
+		}
+		catch (e)
+		{
+			info "Error fetching contacts: " + e;
+		}
+		
+		responsibles_names = "";
+		for each  responsible_id in responsible_ids
+		{
+			if(contacts_map.containsKey(responsible_id))
+			{
+				responsibles_names = responsibles_names + contacts_map.get(responsible_id) + ", ";
+			}
+		}
+		if(responsibles_names.length() >= 2)
+		{
+			responsibles_names = responsibles_names.substring(0,responsibles_names.length() - 2);
+		}
+		if(responsibles_names == "")
+		{
+			responsibles_names = "Unassigned";
+		}
+	}
+
+	created_date = task.get("createdDate");
+	if(created_date != null && created_date.length() > 10)
+	{
+		created_date = created_date.subString(0,10);
+	}
+
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+
+	card = Map();
+	card.put("title",task_title + " 📋");
+	card.put("theme","modern-inline");
+	card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("card",card);
+
+	slidesList = list();
+
+	// Description slide
+	slidesList0 = Map();
+	slidesList0.put("type","text");
+	slidesList0.put("title","Description");
+	slidesList0.put("data",description);
+	slidesList.add(slidesList0);
+
+	// Details slide
+	slidesList1 = Map();
+	slidesList1.put("type","label");
+	dataList = list();
+	dataList.add({"Status":status});
+	dataList.add({"Start Date":start_date});
+	dataList.add({"Due Date":due_date});
+	dataList.add({"Assigned To":responsibles_names});
+	dataList.add({"Created":created_date});
+	slidesList1.put("data",dataList);
+
+	// Add buttons
+	buttonsList = list();
+	buttonsList0 = Map();
+	buttonsList0.put("label","View in Wrike");
+	action = Map();
+	action.put("type","open.url");
+	data = Map();
+	data.put("web",task.get("permalink"));
+	action.put("data",data);
+	buttonsList0.put("action",action);
+	buttonsList.add(buttonsList0);
+
+	// Only show "Mark Complete" button if task is not already completed
+	if(status != "Completed")
+	{
+		buttonsList1 = Map();
+		buttonsList1.put("label","Mark Complete");
+		buttonsList1.put("type","+");
+		action = Map();
+		action.put("type","invoke.function");
+		data = Map();
+		data.put("name","completetask");
+		action.put("data",data);
+		buttonsList1.put("action",action);
+		buttonsList1.put("key","task_id|" + task_id);
+		buttonsList.add(buttonsList1);
+	}
+
+	slidesList1.put("buttons",buttonsList);
+	slidesList.add(slidesList1);
+
+	response.put("slides",slidesList);
+	response.put("text","Task Details");
+
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+
+return Map();

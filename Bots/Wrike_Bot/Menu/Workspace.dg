@@ -1,0 +1,346 @@
+
+try
+{
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(db.get("status") == "SUCCESS")
+	{
+		if(db.get("list").size() == 0)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Connect Account");
+			buttonsList0.put("type","+");
+			action = Map();
+			action.put("type","open.url");
+			data = Map();
+			data.put("web","https://www.wrike.com/");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList.add(buttonsList0);
+			response.put("buttons",buttonsList);
+			response.put("text","Hey " + user.get("first_name") + " ! Please connect your Wrike account first using /wrike command.");
+			return response;
+		}
+	}
+
+	// Submenu 1: Create Space
+	if(sub_action.containsIgnoreCase("Create Space"))
+	{
+		inputs = list();
+		inputs.add({"label":"Space Name","name":"space_name","placeholder":"Enter space name","min_length":"1","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"label":"Description","name":"description","placeholder":"Enter description (optional)","min_length":"0","max_length":"500","mandatory":false,"type":"textarea"});
+
+		access_options = List();
+		access_options.add({"value":"Private","label":"Private - Only invited users"});
+		access_options.add({"value":"Public","label":"Public - All users in account"});
+		inputs.add({"name":"access_type","label":"Access Type","placeholder":"Choose access level","multiple":false,"mandatory":true,"type":"select","options":access_options});
+
+		form = {"type":"form","title":"Create Space 🌐","name":"form","hint":"Spaces are top-level organizational units in Wrike","version":1,"button_label":"Create Space","actions":{"submit":{"type":"invoke.function","name":"createspace"}},"inputs":inputs};
+		return form;
+	}
+
+	// Submenu 2: Create Folder
+	if(sub_action.containsIgnoreCase("Create Folder"))
+	{
+		// Get active spaces (exclude deleted)
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+
+		parent_options = List();
+
+		if(spaces_response.containsKey("data"))
+		{
+			for each space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+
+				// Get space avatar/thumbnail if available
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				parent_options.add(option);
+			}
+		}
+
+		inputs = list();
+		inputs.add({"name":"parent_folder","label":"Space","placeholder":"Choose space","multiple":false,"mandatory":true,"type":"dynamic_select","options":parent_options});
+		inputs.add({"label":"Folder Name","name":"folder_name","placeholder":"Enter folder name","min_length":"1","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"label":"Description","name":"description","placeholder":"Enter description (optional)","min_length":"0","max_length":"500","mandatory":false,"type":"textarea"});
+
+		form = {"type":"form","title":"Create Folder 📁","name":"form","hint":"Folders contain projects and tasks","version":1,"button_label":"Create Folder","actions":{"submit":{"type":"invoke.function","name":"createfolder"}},"inputs":inputs};
+		return form;
+	}
+
+	// Submenu 3: Create Project
+	if(sub_action.containsIgnoreCase("Create Project"))
+	{
+		// Get active spaces (exclude deleted)
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+
+		parent_options = List();
+
+		if(spaces_response.containsKey("data"))
+		{
+			for each space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+
+				// Get space avatar/thumbnail if available
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				parent_options.add(option);
+			}
+		}
+
+		// Get team members for owner selection
+		contacts_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/contacts"
+			type :GET
+			connection:"wrike"
+		];
+		
+		owner_options = List();
+		if(contacts_response.containsKey("data"))
+		{
+			for each contact in contacts_response.get("data")
+			{
+				if(contact.get("type") == "Person")
+				{
+					contact_name = contact.get("firstName") + " " + contact.get("lastName");
+					option = Map();
+					option.put("value",contact.get("id"));
+					option.put("label",contact_name);
+					owner_options.add(option);
+				}
+			}
+		}
+
+		status_options = List();
+		status_options.add({"value":"Green","label":"Green - On Track"});
+		status_options.add({"value":"Yellow","label":"Yellow - At Risk"});
+		status_options.add({"value":"Red","label":"Red - Off Track"});
+		status_options.add({"value":"Completed","label":"Completed"});
+		status_options.add({"value":"OnHold","label":"On Hold"});
+
+		inputs = list();
+		inputs.add({"name":"parent_folder","label":"Space","placeholder":"Choose space","multiple":false,"mandatory":true,"type":"dynamic_select","options":parent_options});
+		inputs.add({"label":"Project Name","name":"project_name","placeholder":"Enter project name","min_length":"1","max_length":"100","mandatory":true,"type":"text"});
+		inputs.add({"label":"Description","name":"description","placeholder":"Project description","min_length":"0","max_length":"500","mandatory":false,"type":"textarea"});
+		inputs.add({"label":"Start Date","name":"start_date","placeholder":"Select start date","mandatory":false,"type":"date"});
+		inputs.add({"label":"End Date","name":"end_date","placeholder":"Select end date","mandatory":false,"type":"date"});
+		inputs.add({"name":"project_owner","label":"Project Owner","placeholder":"Select owner","multiple":false,"mandatory":false,"type":"dynamic_select","options":owner_options});
+		inputs.add({"name":"status","label":"Project Status","placeholder":"Select status","multiple":false,"mandatory":false,"type":"select","options":status_options});
+
+		form = {"type":"form","title":"Create Project 🎯","name":"form","hint":"Projects are folders with timelines and owners","version":1,"button_label":"Create Project","actions":{"submit":{"type":"invoke.function","name":"createproject"}},"inputs":inputs};
+		return form;
+	}
+
+	// Submenu 4: Create Task
+	if(sub_action.containsIgnoreCase("Create Task"))
+	{
+		// First, check if any folders/projects exist
+		folders_check = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/folders"
+			type :GET
+			connection:"wrike"
+		];
+		
+		has_folders = false;
+		if(folders_check.containsKey("data") && folders_check.get("data").size() > 0)
+		{
+			// Check if there are any non-deleted, non-root folders
+			for each folder in folders_check.get("data")
+			{
+				// Skip deleted folders and root folders
+				if(!folder.containsKey("scope") || folder.get("scope") != "WsDeleted")
+				{
+					has_folders = true;
+					break;
+				}
+			}
+		}
+		
+		// If no folders exist, show error message
+		if(!has_folders)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			card = Map();
+			card.put("title","No Folders/Projects Found 📁");
+			card.put("theme","modern-inline");
+			response.put("card",card);
+			
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Create Folder");
+			buttonsList0.put("type","+");
+			action = Map();
+			action.put("type","invoke.function");
+			data = Map();
+			data.put("name","wrikebot");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList0.put("key","workspace_create_folder");
+			buttonsList.add(buttonsList0);
+			response.put("buttons",buttonsList);
+			
+			response.put("text","📁 No folders or projects available!\n\nPlease create a folder or project first using the Workspace menu → Create Folder option.\n\nFolders are required to organize your tasks.");
+			return response;
+		}
+		
+		// Get active spaces
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+
+		space_options = List();
+		if(spaces_response.containsKey("data"))
+		{
+			for each space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+
+				// Get space avatar/thumbnail if available
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				space_options.add(option);
+			}
+		}
+
+		// Initially empty folder options (will be populated when space is selected)
+		folder_options = List();
+		folder_options.add({"value":"","label":"Please select a space first"});
+
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":space_options});
+		// folder_id will be added dynamically when space is selected
+		inputs.add({"label":"Task Title","name":"task_title","placeholder":"Enter task title","min_length":"1","max_length":"100","mandatory":true,"type":"text"});
+
+		form = {"type":"form","title":"Create Task ✅","name":"form","hint":"Tasks are individual work items","version":1,"button_label":"Create Task","actions":{"submit":{"type":"invoke.function","name":"createtask"}},"inputs":inputs};
+		return form;
+	}
+
+	// Submenu 5: Create Subtask
+	if(sub_action.containsIgnoreCase("Create Subtask"))
+	{
+		// Get active spaces
+		spaces_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces"
+			type :GET
+			connection:"wrike"
+		];
+
+		space_options = List();
+		if(spaces_response.containsKey("data"))
+		{
+			for each space in spaces_response.get("data")
+			{
+				space_name = space.get("title");
+				if(space_name.length() >= 50)
+				{
+					space_name = space_name.subString(0,47) + "..";
+				}
+
+				// Get space avatar/thumbnail if available
+				space_avatar = "https://i.postimg.cc/Wzq58K7J/wrikelogo.png";
+				if(space.containsKey("avatarUrl") && space.get("avatarUrl") != null && space.get("avatarUrl") != "")
+				{
+					space_avatar = space.get("avatarUrl");
+				}
+
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_name);
+				option.put("thumbnail",space_avatar);
+				space_options.add(option);
+			}
+		}
+
+		inputs = list();
+		inputs.add({"name":"space_id","label":"Space","placeholder":"Choose space","trigger_on_change":true,"multiple":false,"mandatory":true,"type":"dynamic_select","options":space_options});
+		// folder_id, parent_task_id, and other fields will be added dynamically
+		inputs.add({"label":"Subtask Title","name":"subtask_title","placeholder":"Enter subtask title","min_length":"1","max_length":"100","mandatory":true,"type":"text"});
+
+		form = {"type":"form","title":"Create Subtask 📝","name":"form","hint":"Subtasks are child tasks under a parent task","version":1,"button_label":"Create Subtask","actions":{"submit":{"type":"invoke.function","name":"createsubtask"}},"inputs":inputs};
+		return form;
+	}
+
+	return Map();
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Oops! Something Went Wrong!");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Error: " + e + "\n\nPlease try again or contact your administrator.");
+	return response;
+}
+return Map();
+

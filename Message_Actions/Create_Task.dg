@@ -1,0 +1,59 @@
+
+try 
+{
+	// Fetch spaces
+	spaces_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/spaces"
+		type :GET
+		connection:"wrike"
+	];
+	
+	spaces = spaces_response.get("data");
+	options = list();
+	
+	if(spaces != null && spaces.size() > 0)
+	{
+		for each  space in spaces
+		{
+			if(space.get("archived") == false)
+			{
+				space_title = space.get("title");
+				if(space_title.length() >= 50)
+				{
+					space_title = space_title.subString(0,47) + "..";
+				}
+				
+				option = Map();
+				option.put("value",space.get("id"));
+				option.put("label",space_title);
+				option.put("thumbnail",space.get("avatarUrl"));
+				options.add(option);
+			}
+		}
+	}
+	
+	inputs = list();
+	// Hidden field to identify this as a message action flow
+	inputs.add({"name":"form_type","value":"message_action_create_task","type":"hidden"});
+	inputs.add({"name":"space_id","label":"Space","placeholder":"Choose a Space","multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+	
+	// Pre-fill task title with message content (truncated if too long)
+	message_content = message.get("text");
+	task_title = message_content;
+	if(task_title.length() > 100)
+	{
+		task_title = task_title.subString(0, 97) + "...";
+	}
+	inputs.add({"name":"task_title","value":task_title,"type":"hidden"});
+	inputs.add({"name":"task_description","value":message_content,"type":"hidden"});
+
+	form = {"type":"form","title":"Create Task from Message 📝","name":"form","version":1,"button_label":"Next","actions":{"submit":{"type":"invoke.function","name":"createtask"}},"inputs":inputs};
+	return form;
+}
+catch (e)
+{
+	info e;
+	return Map();
+}
+return Map();

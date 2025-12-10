@@ -1,0 +1,72 @@
+
+try 
+{
+	// Fetch active tasks
+	tasks_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/tasks"
+		type :GET
+		parameters:{"status":"Active"}
+		connection:"wrike"
+	];
+	
+	tasks = tasks_response.get("data");
+	task_options = list();
+	
+	if(tasks != null && tasks.size() > 0)
+	{
+		task_count = 0;
+		for each  task in tasks
+		{
+			if(task_count >= 100)
+			{
+				break;
+			}
+			
+			task_title = task.get("title");
+			if(task_title.length() >= 50)
+			{
+				task_title = task_title.subString(0,47) + "..";
+			}
+			
+			option = Map();
+			option.put("value",task.get("id"));
+			option.put("label",task_title);
+			task_options.add(option);
+			task_count = task_count + 1;
+		}
+	}
+	
+	if(task_options.size() == 0)
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","No Tasks Found ⚠️");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","No active tasks found to add a comment to.");
+		return response;
+	}
+	
+	inputs = list();
+	// Hidden field to identify this as a message action flow
+	inputs.add({"name":"form_type","value":"message_action_add_comment","type":"hidden"});
+	inputs.add({"name":"task_id","label":"Select Task","placeholder":"Choose a task","mandatory":true,"type":"dynamic_select","options":task_options});
+	
+	// Pre-fill comment with message content
+	message_content = message.get("text");
+	inputs.add({"label":"Comment","name":"comment_text","value":message_content,"placeholder":"Enter your comment","mandatory":true,"type":"textarea","min_length":"1","max_length":"1000"});
+	
+	form = {"type":"form","title":"Add Comment from Message 💬","name":"form","version":1,"button_label":"Add Comment","actions":{"submit":{"type":"invoke.function","name":"createtask"}},"inputs":inputs};
+	return form;
+}
+catch (e)
+{
+	info e;
+	return Map();
+}
+return Map();

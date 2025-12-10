@@ -1,0 +1,94 @@
+
+try 
+{
+	// Check for attachments in the message
+	attachments = message.get("attachments");
+	if(attachments == null || attachments.size() == 0)
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","No Files Found 📎");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","This message doesn't have any files attached. Please select a message with a file attachment.");
+		return response;
+	}
+	
+	// Get the first attachment (Zoho Cliq usually sends one per message object in this context, or we pick the first)
+	attachment = attachments.get(0);
+	file_name = attachment.get("name");
+	file_url = attachment.get("url"); // This might be a temporary URL or require download
+	
+	// Fetch active tasks
+	tasks_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/tasks"
+		type :GET
+		parameters:{"status":"Active"}
+		connection:"wrike"
+	];
+	
+	tasks = tasks_response.get("data");
+	task_options = list();
+	
+	if(tasks != null && tasks.size() > 0)
+	{
+		task_count = 0;
+		for each  task in tasks
+		{
+			if(task_count >= 100)
+			{
+				break;
+			}
+			
+			task_title = task.get("title");
+			if(task_title.length() >= 50)
+			{
+				task_title = task_title.subString(0,47) + "..";
+			}
+			
+			option = Map();
+			option.put("value",task.get("id"));
+			option.put("label",task_title);
+			task_options.add(option);
+			task_count = task_count + 1;
+		}
+	}
+	
+	if(task_options.size() == 0)
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","No Tasks Found ⚠️");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","No active tasks found to attach the file to.");
+		return response;
+	}
+	
+	inputs = list();
+	// Hidden field to identify this as a message action flow
+	inputs.add({"name":"form_type","value":"message_action_attach_file","type":"hidden"});
+	inputs.add({"name":"file_name","value":file_name,"type":"hidden"});
+	inputs.add({"name":"file_url","value":file_url,"type":"hidden"});
+	
+	inputs.add({"name":"task_id","label":"Select Task","placeholder":"Choose a task","mandatory":true,"type":"dynamic_select","options":task_options});
+	inputs.add({"label":"File Name","name":"display_name","value":file_name,"type":"text","mandatory":true});
+	
+	form = {"type":"form","title":"Attach File to Task 📎","name":"form","version":1,"button_label":"Attach File","actions":{"submit":{"type":"invoke.function","name":"createtask"}},"inputs":inputs};
+	return form;
+}
+catch (e)
+{
+	info e;
+	return Map();
+}
+return Map();

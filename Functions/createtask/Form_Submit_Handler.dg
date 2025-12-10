@@ -1,0 +1,269 @@
+
+
+form_data = form.get("values");
+info "Form submission data: " + form_data;
+
+// Validate folder_id exists
+if(form_data.get("folder_id") == null || form_data.get("folder_id") == "")
+{
+	info "error banner - no folder selected";
+	banner = {"text":"Please select a Folder/Project to create a task.","status":"failure","type":"banner"};
+	return banner;
+}
+
+// Extract folder_id and folder_name with proper null checks
+folder_value = form_data.get("folder_id");
+info "Folder value: " + folder_value;
+
+// Try to extract folder_id
+try
+{
+	if(folder_value.containsKey("value"))
+	{
+		folder_id = folder_value.get("value");
+		folder_name = folder_value.get("label");
+	}
+	else
+	{
+		// It's the direct value
+		folder_id = folder_value;
+		folder_name = "Selected Folder";
+	}
+}
+catch (e)
+{
+	// If it's a string, use it directly
+	folder_id = folder_value;
+	folder_name = "Selected Folder";
+}
+
+info "Extracted folder_id: " + folder_id;
+info "Extracted folder_name: " + folder_name;
+
+// Validate folder_id is not empty or the "no_folders" placeholder
+if(folder_id == null || folder_id == "" || folder_id == "no_folders")
+{
+	info "error - no valid folder selected";
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Invalid Selection ⚠️");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Please select a space first, then choose a valid folder/project from the dropdown.\n\nIf no folders are shown, you need to create a folder/project in that space first before creating a task.\n\nUse the Workspace menu → Create Folder option to create a new folder.");
+	return response;
+}
+
+// Try to get task title from either field name
+task_title = null;
+if(form_data.containsKey("task_title"))
+{
+	task_title = form_data.get("task_title");
+}
+else if(form_data.containsKey("title"))
+{
+	task_title = form_data.get("title");
+}
+
+info "Task title: " + task_title;
+description = form_data.get("description");
+
+// Build parameters as Map
+params_map = Map();
+params_map.put("title", task_title);
+
+if(description != null && description != "")
+{
+	params_map.put("description", description);
+}
+
+// Add assignees if provided
+if(form_data.containsKey("assignees") && form_data.get("assignees") != null)
+{
+	assignees = form_data.get("assignees");
+	responsible_ids = List();
+	
+	// Try to iterate as a list first
+	try
+	{
+		for each assignee in assignees
+		{
+			responsible_ids.add(assignee.get("value"));
+		}
+	}
+	catch (e)
+	{
+		// If iteration fails, it's a single value
+		responsible_ids.add(assignees.get("value"));
+	}
+	
+	if(responsible_ids.size() > 0)
+	{
+		params_map.put("responsibles", responsible_ids);
+	}
+}
+
+// Add dates if provided
+dates_map = Map();
+if(form_data.containsKey("start_date") && form_data.get("start_date") != null && form_data.get("start_date") != "")
+{
+	start_date = form_data.get("start_date");
+	dates_map.put("start", start_date);
+}
+if(form_data.containsKey("due_date") && form_data.get("due_date") != null && form_data.get("due_date") != "")
+{
+	due_date = form_data.get("due_date");
+	dates_map.put("due", due_date);
+}
+if(dates_map.keys().size() > 0)
+{
+	params_map.put("dates", dates_map);
+}
+
+// Add priority if provided
+if(form_data.containsKey("priority") && form_data.get("priority") != null)
+{
+	priority = form_data.get("priority").get("value");
+	params_map.put("importance", priority);
+}
+
+info "Creating task at: https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks";
+info "Parameters: " + params_map;
+
+task = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks"
+	type :POST
+	parameters:params_map
+	connection:"wrike"
+];
+
+info task;
+
+if(task.containskey("data"))
+{
+	task_data = task.get("data").get(0);
+	task_id = task_data.get("id");
+	task_permalink = task_data.get("permalink");
+
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Task Created ✅");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+
+	// Only add View Task button
+	buttonsList = list();
+	buttonsList0 = Map();
+	buttonsList0.put("label","View Task");
+	buttonsList0.put("type","+");
+	action = Map();
+	action.put("type","open.url");
+	data = Map();
+	data.put("web",task_permalink);
+	action.put("data",data);
+	buttonsList0.put("action",action);
+	buttonsList.add(buttonsList0);
+	response.put("buttons",buttonsList);
+
+	// Build detailed success message
+	success_msg = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n✅ Successfully created task:\n\n";
+	success_msg = success_msg + "Task Name: " + task_title + "\n";
+	
+	// Remove [Folder] or [Project] prefix from folder name for display
+	display_folder_name = folder_name;
+	if(folder_name.indexOf("[Folder] ") == 0)
+	{
+		display_folder_name = folder_name.subString(9);  // Remove "[Folder] " (9 characters)
+	}
+	else if(folder_name.indexOf("[Project] ") == 0)
+	{
+		display_folder_name = folder_name.subString(10);  // Remove "[Project] " (10 characters)
+	}
+	
+	success_msg = success_msg + "Folder: " + display_folder_name + "\n";
+
+	// Add description if provided
+	if(description != null && description != "")
+	{
+		success_msg = success_msg + "Description: " + description + "\n";
+	}
+
+	// Add start date if provided
+	if(form_data.containsKey("start_date") && form_data.get("start_date") != null && form_data.get("start_date") != "")
+	{
+		success_msg = success_msg + "Start Date: " + form_data.get("start_date") + "\n";
+	}
+
+	// Add due date if provided
+	if(form_data.containsKey("due_date") && form_data.get("due_date") != null && form_data.get("due_date") != "")
+	{
+		success_msg = success_msg + "Due Date: " + form_data.get("due_date") + "\n";
+	}
+
+	// Add assignees if provided
+	if(form_data.containsKey("assignees") && form_data.get("assignees") != null)
+	{
+		assignees_list = form_data.get("assignees");
+		assignee_names = List();
+
+		// Try to iterate as a list first
+		try
+		{
+			for each assignee in assignees_list
+			{
+				assignee_names.add(assignee.get("label"));
+			}
+		}
+		catch (e)
+		{
+			// If iteration fails, it's a single value
+			assignee_names.add(assignees_list.get("label"));
+		}
+
+		if(assignee_names.size() > 0)
+		{
+			// Convert list to comma-separated string
+			assignees_str = "";
+			for each name in assignee_names
+			{
+				if(assignees_str != "")
+				{
+					assignees_str = assignees_str + ", ";
+				}
+				assignees_str = assignees_str + name;
+			}
+			success_msg = success_msg + "Assigned To: " + assignees_str + "\n";
+		}
+	}
+
+	// Add priority if provided
+	if(form_data.containsKey("priority") && form_data.get("priority") != null)
+	{
+		priority_label = form_data.get("priority").get("label");
+		success_msg = success_msg + "Priority: " + priority_label + "\n";
+	}
+
+	response.put("text",success_msg);
+	return response;
+}
+else
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+	return response;
+}
+return Map();

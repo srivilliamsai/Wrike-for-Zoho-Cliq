@@ -1,0 +1,139 @@
+
+try
+{
+	// Get current user's account info from Wrike
+	response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/account"
+		type :GET
+		connection:"wrike"
+	];
+	info response;
+
+	// Wrike returns account information
+	account_data = response.get("data");
+	info account_data;
+	// Check if user has existing connection in database
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+
+	if(db.get("status") == "SUCCESS")
+	{
+		if(db.get("list").size() == 0)
+		{
+			// No existing connection - create new one
+			if(account_data.size() == 0)
+			{
+				response = Map();
+				bot = Map();
+				bot.put("name","Wrike Bot");
+				bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				response.put("bot",bot);
+				buttonsList = list();
+				buttonsList0 = Map();
+				buttonsList0.put("label","Create Account");
+				buttonsList0.put("type","+");
+				action = Map();
+				action.put("type","open.url");
+				data = Map();
+				data.put("web","https://www.wrike.com/");
+				action.put("data",data);
+				buttonsList0.put("action",action);
+				buttonsList.add(buttonsList0);
+				response.put("buttons",buttonsList);
+				response.put("text","Hey " + user.get("first_name") + " ! You don't have any Wrike account associated with your profile.");
+				return response;
+			}
+			else
+			{
+				// Create initial connection
+				account = account_data.get(0);
+				account_id = account.get("id");
+				account_name = "Wrike Account";
+				if(account.containsKey("name"))
+				{
+					account_name = account.get("name");
+				}
+
+				values = Map();
+				values.put("userid",user.get("id"));
+				values.put("accountid",account_id);
+				values.put("accountname",account_name);
+				db = zoho.cliq.createRecord("wrikedb",values);
+				info db;
+			}
+		}
+
+		// Get account details for display
+		if(account_data.size() > 0)
+		{
+			account = account_data.get(0);
+			account_id = account.get("id");
+			account_name = "Wrike Account";
+			if(account.containsKey("name"))
+			{
+				account_name = account.get("name");
+			}
+
+			// Build options for reconnect
+			options = List();
+			option = Map();
+			option.put("value",account_id);
+			option.put("label",account_name);
+			option.put("thumbnail","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			options.add(option);
+
+			info options;
+
+			// Create form with account info and reconnect option
+			inputs = list();
+			inputs.add({"name":"account_id","label":"Wrike Account","placeholder":"Choose Account","multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+
+			form = {"type":"form","title":"Switch Wrike Account 🔗","name":"form","version":1,"button_label":"Reconnect Account","hint":"Reconnect to refresh your Wrike account connection","actions":{"submit":{"type":"invoke.function","name":"connect"}},"inputs":inputs};
+			return form;
+		}
+		else
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			card = Map();
+			card.put("theme","modern-inline");
+			response.put("card",card);
+			response.put("text","⚠️ No Wrike account found. Please ensure you're connected to Wrike.");
+			return response;
+		}
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+		return response;
+	}
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Oops! Something Went Wrong! 🎢");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Looks like there was an error. Please try again later or contact your administrator.");
+	return response;
+}
+return Map();

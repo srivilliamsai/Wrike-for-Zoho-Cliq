@@ -1,0 +1,261 @@
+
+query = Map();
+query.put("criteria","userid=" + user.get("id"));
+db = zoho.cliq.getRecords("wrikedb",query);
+
+id = target.get("id");
+info id;
+splitIndex = id.indexOf("|");
+info splitIndex;
+
+// Parse the ID to determine type and ID
+// Format: "active_tab|type|workspace_id"
+// Example: "Folders|folder|IEAABBBCCCDDD" or "Spaces|space|IEAABBBCCCDDD"
+
+active_tab = id.substring(0,splitIndex);
+info active_tab;
+
+remaining = id.substring(splitIndex + 1,id.length());
+secondSplitIndex = remaining.indexOf("|");
+
+workspace_type = remaining.substring(0,secondSplitIndex);
+info workspace_type;
+
+workspace_id = remaining.substring(secondSplitIndex + 1,remaining.length());
+info workspace_id;
+
+dividerElement = {"type":"divider"};
+sections = list();
+
+// ============================================================================
+// FOLDER DETAILS
+// ============================================================================
+if(workspace_type == "folder")
+{
+	// Get folder details
+	folder = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/folders/" + workspace_id
+		type :GET
+		connection:"wrike"
+	];
+	info folder;
+	folder_data = folder.get("data").get(0);
+	
+	// Get tasks in this folder
+	tasks = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/folders/" + workspace_id + "/tasks"
+		type :GET
+		connection:"wrike"
+	];
+	info tasks;
+	tasks_data = tasks.get("data");
+	
+	// Count tasks by status
+	total_tasks = 0;
+	active_tasks = 0;
+	completed_tasks = 0;
+	cancelled_tasks = 0;
+	deferred_tasks = 0;
+	
+	if(tasks_data != null)
+	{
+		total_tasks = tasks_data.size();
+		for each task in tasks_data
+		{
+			status = task.get("status");
+			if(status == "Active")
+			{
+				active_tasks = active_tasks + 1;
+			}
+			else if(status == "Completed")
+			{
+				completed_tasks = completed_tasks + 1;
+			}
+			else if(status == "Cancelled")
+			{
+				cancelled_tasks = cancelled_tasks + 1;
+			}
+			else if(status == "Deferred")
+			{
+				deferred_tasks = deferred_tasks + 1;
+			}
+		}
+	}
+	
+	// Section 1: Folder Information
+	folder_title = "";
+	if(folder_data.get("title") != null)
+	{
+		folder_title = folder_data.get("title");
+	}
+	
+	folder_description = "";
+	if(folder_data.get("description") != null)
+	{
+		folder_description = folder_data.get("description");
+		if(folder_description.length() >= 200)
+		{
+			folder_description = folder_description.subString(0,198) + "..";
+		}
+	}
+	
+	permalink = folder_data.get("permalink");
+	if(permalink == null)
+	{
+		permalink = "https://www.wrike.com";
+	}
+	
+	elements = list();
+	elements.add({"type":"title","text":"📁 " + folder_title});
+	if(folder_description != "")
+	{
+		elements.add({"type":"text","text":folder_description});
+	}
+	elements.add({"type":"buttons","buttons":{{"label":"View in Wrike","emotion":"positive","type":"open.url","url":permalink}}});
+	elements.add(dividerElement);
+	sections.add({"id":1,"elements":elements});
+	
+	// Section 2: Task Statistics
+	elements1 = list();
+	elements1.add({"type":"title","text":"Task Statistics 📊"});
+	elements1.add({"type":"fields","data":{{"Total Tasks":total_tasks},{"Active":active_tasks},{"Completed":completed_tasks},{"Cancelled":cancelled_tasks},{"Deferred":deferred_tasks}},"style":{"short":false}});
+	elements1.add(dividerElement);
+	sections.add({"id":2,"elements":elements1});
+	
+	// Section 3: Recent Tasks
+	if(tasks_data != null && tasks_data.size() > 0)
+	{
+		elements2 = list();
+		elements2.add({"type":"title","text":"Recent Tasks 📝"});
+		
+		task_count = 0;
+		for each task in tasks_data
+		{
+			if(task_count >= 5)
+			{
+				break;
+			}
+			
+			task_title = task.get("title");
+			if(task_title.length() >= 50)
+			{
+				task_title = task_title.subString(0,47) + "..";
+			}
+			
+			task_status = task.get("status");
+			
+			// Get dates
+			dates = task.get("dates");
+			date_info = "";
+			if(dates != null)
+			{
+				created_date = dates.get("start");
+				due_date = dates.get("due");
+				
+				if(created_date != null)
+				{
+					date_info = "Start: " + created_date.toString("dd-MMM-yyyy");
+				}
+				if(due_date != null)
+				{
+					if(date_info != "")
+					{
+						date_info = date_info + " | ";
+					}
+					date_info = date_info + "Due: " + due_date.toString("dd-MMM-yyyy");
+				}
+			}
+			
+			// If no dates from dates object, try createdDate
+			if(date_info == "")
+			{
+				created_date = task.get("createdDate");
+				if(created_date != null)
+				{
+					date_info = "Created: " + created_date.toString("dd-MMM-yyyy HH:mm");
+				}
+			}
+			
+			task_info = "**" + task_title + "**\n";
+			task_info = task_info + "Status: " + task_status;
+			if(date_info != "")
+			{
+				task_info = task_info + "\n" + date_info;
+			}
+			
+			elements2.add({"type":"text","text":task_info});
+			elements2.add({"type":"divider"});
+			
+			task_count = task_count + 1;
+		}
+		
+		sections.add({"id":3,"elements":elements2});
+	}
+	
+	header = {"title":"Folder Details","navigation":"continue"};
+	return {"type":"applet","header":header,"sections":sections,"active_tab":active_tab};
+}
+
+// ============================================================================
+// SPACE DETAILS
+// ============================================================================
+else if(workspace_type == "space")
+{
+	space = invokeurl
+	[
+		url: "https://www.wrike.com/api/v4/spaces/" + workspace_id
+		type: GET
+		connection: "wrike"
+	];
+	
+	info space;
+	space_data = space.get("data").get(0);
+	
+	// Section 1: Space Information
+	space_title = "";
+	if(space_data.get("title") != null)
+	{
+		space_title = space_data.get("title");
+	}
+	
+	space_description = "";
+	if(space_data.get("description") != null)
+	{
+		space_description = space_data.get("description");
+		if(space_description.length() >= 200)
+		{
+			space_description = space_description.subString(0,198) + "..";
+		}
+	}
+	
+	access_type = space_data.get("accessType");
+	if(access_type == null)
+	{
+		access_type = "Unknown";
+	}
+	
+	elements = list();
+	elements.add({"type":"title","text":"🌐 " + space_title});
+	if(space_description != "")
+	{
+		elements.add({"type":"text","text":space_description});
+	}
+	elements.add(dividerElement);
+	sections.add({"id":1,"elements":elements});
+	
+	// Section 2: Space Details
+	elements1 = list();
+	elements1.add({"type":"title","text":"Space Information 📁"});
+	elements1.add({"type":"fields","data":{{"Access Type":access_type}},"style":{"short":false}});
+	elements1.add(dividerElement);
+	sections.add({"id":2,"elements":elements1});
+	
+	header = {"title":"Space Details","navigation":"continue"};
+	return {"type":"applet","header":header,"sections":sections,"active_tab":active_tab};
+}
+
+// Default return
+header = {"title":"Workspace Details","navigation":"continue"};
+return {"type":"applet","header":header,"sections":sections,"active_tab":active_tab};

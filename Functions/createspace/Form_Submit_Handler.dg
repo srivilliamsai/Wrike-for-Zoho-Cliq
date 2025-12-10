@@ -1,0 +1,115 @@
+
+form_data = form.get("values");
+space_name = form_data.get("space_name");
+description = form_data.get("description");
+access_type = form_data.get("access_type").get("value");
+
+try
+{
+	// Create space in Wrike using the correct /spaces endpoint
+	// Build parameters as Map (let Zoho handle encoding)
+	params_map = Map();
+	params_map.put("title", space_name);
+
+	if(description != null && description != "")
+	{
+		params_map.put("description", description);
+	}
+
+	// Add accessType - required parameter for spaces
+	// Wrike API only supports: Public or Private
+	if(access_type == "Public")
+	{
+		params_map.put("accessType", "Public");
+	}
+	else
+	{
+		params_map.put("accessType", "Private");
+	}
+
+	info "Creating space at: https://www.wrike.com/api/v4/spaces";
+	info "Parameters: " + params_map;
+
+	// Use the correct /spaces endpoint
+	response_wrike = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/spaces"
+		type :POST
+		parameters:params_map
+		connection:"wrike"
+	];
+
+	info "Create space response: " + response_wrike;
+	
+	if(response_wrike.containsKey("data") && response_wrike.get("data").size() > 0)
+	{
+		space_data = response_wrike.get("data").get(0);
+		space_id = space_data.get("id");
+
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Space Created Successfully! 🌐");
+		card.put("theme","modern-inline");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+
+		// Build success message
+		success_msg = "Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n";
+		success_msg = success_msg + "✅ Successfully created space:\n\n";
+		success_msg = success_msg + "Space Name: " + space_name + "\n";
+		if(description != null && description != "")
+		{
+			success_msg = success_msg + "Description: " + description + "\n";
+		}
+		success_msg = success_msg + "Access Type: " + access_type + "\n";
+
+		response.put("text", success_msg);
+		return response;
+	}
+	else
+	{
+		// Check if there's an error message in the response
+		error_msg = "Could not create space. Please try again.";
+		if(response_wrike.containsKey("error"))
+		{
+			error_msg = response_wrike.get("error");
+		}
+		else if(response_wrike.containsKey("errorDescription"))
+		{
+			error_msg = response_wrike.get("errorDescription");
+		}
+
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Space Creation Failed");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ " + error_msg + "\n\nAPI Response: " + response_wrike);
+		return response;
+	}
+}
+catch (e)
+{
+	info "Error creating space: " + e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Error Creating Space");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Error creating space: " + e + "\n\nPlease check:\n• You have permission to create folders in Wrike\n• Your Wrike connection is valid\n• The space name is valid (1-100 characters)");
+	return response;
+}
+return Map();
+

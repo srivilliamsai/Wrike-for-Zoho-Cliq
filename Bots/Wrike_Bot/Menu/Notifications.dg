@@ -1,0 +1,191 @@
+
+try 
+{
+	query = Map();
+	query.put("criteria","userid=" + user.get("id"));
+	db = zoho.cliq.getRecords("wrikedb",query);
+	if(db.get("status") == "SUCCESS")
+	{
+		if(db.get("list").size() == 0)
+		{
+			response = Map();
+			bot = Map();
+			bot.put("name","Wrike Bot");
+			bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			response.put("bot",bot);
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Connect Account");
+			buttonsList0.put("type","+");
+			action = Map();
+			action.put("type","open.url");
+			data = Map();
+			data.put("web","https://www.wrike.com/");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			buttonsList.add(buttonsList0);
+			response.put("buttons",buttonsList);
+			response.put("text","Hey " + user.get("first_name") + " ! You don't have any Wrike account associated with your profile. Please connect using /wrike command first.");
+			return response;
+		}
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+		return response;
+	}
+	// Unmap Channel submenu
+	if(sub_action.containsIgnoreCase("Un Map Channel"))
+	{
+		query = Map();
+		query.put("criteria","userid=" + user.get("id"));
+		db = zoho.cliq.getRecords("wrikechannelmapping",query);
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		response.put("text","Hello [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋 \nDetails of your mapped folders");
+		card = Map();
+		card.put("title","Mapped Channels");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		slidesList = list();
+		info db.get("list");
+		for each  row in db.get("list")
+		{
+			// Parse metadata JSON first to get folder info
+			metadata_json = row.get("metadata");
+			metadata = Map();
+			folder_name = "Unknown Folder";
+			folder_id = "";
+			try 
+			{
+				metadata = metadata_json.toMap();
+				if(metadata.containsKey("foldername"))
+				{
+					folder_name = metadata.get("foldername");
+				}
+				if(metadata.containsKey("folderid"))
+				{
+					folder_id = metadata.get("folderid");
+				}
+			}
+			catch (e)
+			{
+				info "Error parsing metadata: " + e;
+			}
+			slidesList0 = Map();
+			slidesList0.put("type","label");
+			slidesList0.put("title",folder_name);
+			buttonsList = list();
+			buttonsList0 = Map();
+			buttonsList0.put("label","Un Map");
+			buttonsList0.put("type","-");
+			action = Map();
+			action.put("type","invoke.function");
+			data = Map();
+			data.put("name","unmapchannel");
+			action.put("data",data);
+			buttonsList0.put("action",action);
+			// Build button key with folderid from metadata
+			buttonsList0.put("key",folder_id + "|" + row.get("webhookid") + "|" + row.get("channeluniquename"));
+			buttonsList.add(buttonsList0);
+			slidesList0.put("buttons",buttonsList);
+			dataList = list();
+			dataList0 = Map();
+			dataList0.put("Channel Name",row.get("channeluniquename"));
+			dataList.add(dataList0);
+			dataList1 = Map();
+			event_format = "";
+			if(metadata.containsKey("events"))
+			{
+				// Parse events from metadata
+				events_list = metadata.get("events");
+				try 
+				{
+					for each  event in events_list
+					{
+						event_format = event_format + " " + event + ",";
+					}
+					if(event_format.length() > 0)
+					{
+						event_format = event_format.subString(0,event_format.length() - 1);
+					}
+				}
+				catch (e)
+				{
+					event_format = "All Events";
+					info "Error parsing events: " + e;
+				}
+			}
+			else
+			{
+				event_format = "All Events";
+			}
+			dataList1.put("Events",event_format);
+			dataList.add(dataList1);
+			slidesList0.put("data",dataList);
+			slidesList.add(slidesList0);
+		}
+		if(slidesList.size() != 0)
+		{
+			response.put("slides",slidesList);
+		}
+		else
+		{
+			slidesList = list();
+			slidesList0 = Map();
+			slidesList0.put("type","text");
+			slidesList0.put("data","📢 No channels have been mapped yet.\n\nStart mapping your channels to folders to receive real-time notifications for tasks, comments, and updates! 🚀\n\nClick 'Map Channel' to get started.");
+			slidesList.add(slidesList0);
+			response.put("slides",slidesList);
+		}
+		return response;
+	}
+	// Map Channel submenu
+	if(sub_action.containsIgnoreCase("Map Channel"))
+	{
+		content = "Hello [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n📢 Set Up Notifications in Zoho Cliq!\n\nMap your channel to get instant notifications for all your important events. Stay informed, stay productive, and never miss a beat! 🚀\n\nStay notified and stay productive! 💼🔔\n\nLet's get started! Simply click the link below to set up your notifications.";
+		query_zapikey = Map();
+		query_zapikey.put("criteria","userid=" + user.get("id"));
+		db_query_zapikey = zoho.cliq.getRecords("wrikezapikey",query_zapikey);
+		if(db_query_zapikey.get("list").size() == 0)
+		{
+			response = Map();
+			response = {"text":content,"buttons":{{"label":"Map Channel","type":"+","action":{"type":"invoke.function","data":{"name":"mapchannelform"},"confirm":{"title":"Connect to Wrike Folders from within Cliq","description":"","input":{"type":"user_webhook_token"}}}}}};
+			return response;
+		}
+		else
+		{
+			response = Map();
+			response = {"text":content,"buttons":{{"label":"Map Channel","type":"+","action":{"type":"invoke.function","data":{"name":"mapchannelform"}},"key":"generated"}}};
+			return response;
+		}
+	}
+	return Map();
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Oops! Something Went Wrong! 🎢");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Looks like there was an error. Please try again later or contact your administrator.");
+	return response;
+}
+return Map();

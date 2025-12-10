@@ -1,0 +1,363 @@
+// Log the target object structure
+info "=== SUBTASK FORM CHANGE HANDLER TRIGGERED ===";
+info "Target object: " + target;
+info "Target keys: " + target.keys();
+
+// Get the changed field name
+change_field = target.get("name");
+info "Change field: " + change_field;
+
+// Get form data
+if(target.containsKey("form"))
+{
+	form_data = target.get("form").get("values");
+	info "Form data from target.form: " + form_data;
+}
+else
+{
+	// For the first change event, we only have the changed field's value
+	info "No form data available - this is the initial field change";
+	info "Target value: " + target.get("value");
+	form_data = Map();
+	// Add the changed field's value to form_data
+	form_data.put(change_field, target.get("value"));
+	info "Created form_data from target value: " + form_data;
+}
+
+// Handle space_id change - populate folder dropdown
+if(change_field == "space_id")
+{
+	info "Processing space_id change";
+	info "Form data: " + form_data;
+
+	// Check if space_id exists and has a value
+	if(form_data.containsKey("space_id") && form_data.get("space_id") != null && form_data.get("space_id") != "")
+	{
+		space_value = form_data.get("space_id");
+		info "Space value object: " + space_value;
+
+		// Initialize space_id variable
+		space_id = "";
+
+		// Check if space_value is a Map with a "value" key (from form) or just the value itself
+		// Try to access as Map first
+		try
+		{
+			if(space_value.containsKey("value"))
+			{
+				space_id = space_value.get("value");
+			}
+			else
+			{
+				// It's the direct value (string)
+				space_id = space_value;
+			}
+		}
+		catch (e)
+		{
+			// If containsKey fails, it means space_value is a string, not a Map
+			space_id = space_value;
+		}
+
+		info "Space ID extracted: " + space_id;
+
+		// Validate that space_id is not empty
+		if(space_id == null || space_id == "")
+		{
+			info "Error: space_id is empty after extraction";
+			actions = list();
+			action_obj = Map();
+			action_obj.put("type", "update");
+			action_obj.put("name", "folder_id");
+			action_obj.put("options", [{"value":"","label":"Please select a valid space"}]);
+			actions.add(action_obj);
+			return {"type": "form_modification", "actions": actions};
+		}
+	}
+	else
+	{
+		info "Error: space_id is missing, null, or empty in form_data";
+		actions = list();
+		action_obj = Map();
+		action_obj.put("type", "update");
+		action_obj.put("name", "folder_id");
+		action_obj.put("options", [{"value":"","label":"Please select a space first"}]);
+		actions.add(action_obj);
+		return {"type": "form_modification", "actions": actions};
+	}
+
+	// Get space name first to identify and skip the root folder
+	space_name = "";
+	try
+	{
+		space_response = invokeurl
+		[
+			url :"https://www.wrike.com/api/v4/spaces/" + space_id
+			type :GET
+			connection:"wrike"
+		];
+
+		if(space_response.containsKey("data") && space_response.get("data").size() > 0)
+		{
+			space_name = space_response.get("data").get(0).get("title");
+			info "Space name: " + space_name;
+		}
+	}
+	catch (e)
+	{
+		info "Error fetching space name: " + e;
+	}
+
+	// Get folders and projects directly from the space using the space ID
+	folders_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/spaces/" + space_id + "/folders"
+		type :GET
+		connection:"wrike"
+	];
+
+	info "Folders in space response: " + folders_response;
+
+	folder_options = List();
+
+	// Process folders from the response
+	if(folders_response.containsKey("data") && folders_response.get("data").size() > 0)
+	{
+		folders_data = folders_response.get("data");
+		info "Found " + folders_data.size() + " folders/projects in space";
+
+		for each folder in folders_data
+		{
+			// Skip if folder is in Recycle Bin
+			if(folder.containsKey("scope") && folder.get("scope") == "WsDeleted")
+			{
+				info "Skipping deleted folder: " + folder.get("title");
+				continue;
+			}
+
+			folder_name = folder.get("title");
+
+			// Skip the root folder (which has the same name as the space)
+			if(space_name != "" && folder_name == space_name)
+			{
+				info "Skipping root folder (same as space name): " + folder_name;
+				continue;
+			}
+
+			// Get tasks in this folder to count active/deferred tasks
+			folder_id_check = folder.get("id");
+			tasks_check = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/folders/" + folder_id_check + "/tasks"
+				type :GET
+				connection:"wrike"
+			];
+
+			// Count only Active and Deferred tasks
+			active_task_count = 0;
+			if(tasks_check.containsKey("data") && tasks_check.get("data").size() > 0)
+			{
+				for each  task_check in tasks_check.get("data")
+				{
+					task_check_status = task_check.get("status");
+					if(task_check_status == "Active" || task_check_status == "Deferred")
+					{
+						active_task_count = active_task_count + 1;
+					}
+				}
+			}
+
+			// Show ALL folders with their active task count
+			if(folder_name.length() >= 50)
+			{
+				folder_name = folder_name.subString(0,47) + "..";
+			}
+
+			option = Map();
+			option.put("value",folder.get("id"));
+			option.put("label",folder_name + " (" + active_task_count + " tasks)");
+			option.put("thumbnail","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+			folder_options.add(option);
+
+			info "Added folder option: " + folder_name + " (" + folder.get("id") + ") with " + active_task_count + " active tasks";
+		}
+	}
+	else
+	{
+		info "No folders found in API response or empty data array";
+	}
+
+	info "Total folder options found: " + folder_options.size();
+
+	if(folder_options.size() == 0)
+	{
+		folder_options.add({"value":"none","label":"No folders/projects found in this space"});
+	}
+
+	// Return the response in the correct format for updating a dropdown field
+	info "Returning folder options: " + folder_options;
+	
+	// Add the folder_id field dynamically after space selection
+	actions = list();
+	
+	// Build the input field configuration
+	folder_input = Map();
+	folder_input.put("name", "folder_id");
+	folder_input.put("label", "Folder/Project");
+	folder_input.put("placeholder", "Choose folder or project");
+	folder_input.put("trigger_on_change", true);
+	folder_input.put("multiple", false);
+	folder_input.put("mandatory", true);
+	folder_input.put("type", "dynamic_select");
+	folder_input.put("options", folder_options);
+	
+	// Add it after the space_id field
+	add_action = Map();
+	add_action.put("type", "add_after");
+	add_action.put("name", "space_id");
+	add_action.put("input", folder_input);
+	actions.add(add_action);
+	
+	return {"type": "form_modification", "actions": actions};
+}
+
+// Handle folder_id change - populate parent task dropdown
+if(change_field == "folder_id")
+{
+	// Check if folder_id exists and has a value
+	if(form_data.containsKey("folder_id") && form_data.get("folder_id") != null && form_data.get("folder_id") != "")
+	{
+		folder_value = form_data.get("folder_id");
+		
+		// Extract folder_id based on type
+		// Try to access as Map first
+		try
+		{
+			if(folder_value.containsKey("value"))
+			{
+				folder_id = folder_value.get("value");
+			}
+			else
+			{
+				// It's the direct value (string)
+				folder_id = folder_value;
+			}
+		}
+		catch (e)
+		{
+			// If containsKey fails, it means folder_value is a string, not a Map
+			folder_id = folder_value;
+		}
+		
+		info "Folder ID: " + folder_id;
+		
+		// Validate folder_id is not empty
+		if(folder_id == null || folder_id == "")
+		{
+			info "Error: folder_id is empty";
+			return Map();
+		}
+	}
+	else
+	{
+		info "Error: folder_id is missing or null";
+		return Map();
+	}
+
+	// Get tasks in selected folder
+	tasks_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/folders/" + folder_id + "/tasks"
+		type :GET
+		connection:"wrike"
+	];
+
+	task_options = List();
+	if(tasks_response.containsKey("data"))
+	{
+		for each task in tasks_response.get("data")
+		{
+			// Only show Active and Deferred tasks (exclude Completed and Cancelled)
+			task_status = task.get("status");
+			if(task_status == "Active" || task_status == "Deferred")
+			{
+				task_title = task.get("title");
+				if(task_title.length() >= 50)
+				{
+					task_title = task_title.subString(0,47) + "..";
+				}
+				option = Map();
+				option.put("value",task.get("id"));
+				option.put("label",task_title);
+				task_options.add(option);
+			}
+		}
+	}
+	
+	if(task_options.size() == 0)
+	{
+		task_options.add({"value":"none","label":"No active parent tasks available - Create a task first"});
+	}
+
+	// Get contacts for assignees (only real users)
+	contacts = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/contacts"
+		type :GET
+		connection:"wrike"
+	];
+
+	contact_options = List();
+	if(contacts.containskey("data"))
+	{
+		contact_data = contacts.get("data");
+		for each  contact in contact_data
+		{
+			// Only include real users (Person type), exclude bots and groups
+			if(contact.get("type") == "Person")
+			{
+				contact_name = contact.get("firstName") + " " + contact.get("lastName");
+				if(contact_name.length() >= 50)
+				{
+					contact_name = contact_name.subString(0,47) + "..";
+				}
+				contact_id = contact.get("id");
+				contact_option = {"label":contact_name,"value":contact_id};
+				contact_options.add(contact_option);
+			}
+		}
+	}
+
+	// Build actions to add parent_task_id and other fields
+	actions = list();
+
+	// Add parent task dropdown
+	parent_task_input = Map();
+	parent_task_input.put("name", "parent_task_id");
+	parent_task_input.put("label", "Parent Task");
+	parent_task_input.put("placeholder", "Select parent task");
+	parent_task_input.put("trigger_on_change", false);
+	parent_task_input.put("multiple", false);
+	parent_task_input.put("mandatory", true);
+	parent_task_input.put("type", "dynamic_select");
+	parent_task_input.put("options", task_options);
+
+	add_action = Map();
+	add_action.put("type", "add_after");
+	add_action.put("name", "folder_id");
+	add_action.put("input", parent_task_input);
+	actions.add(add_action);
+
+	// Add description field
+	actions.add({"type":"add_after","name":"subtask_title","input":{"label":"Description","name":"description","placeholder":"Subtask description","min_length":"0","max_length":"500","mandatory":false,"type":"textarea"}});
+
+	// Add assignee field
+	actions.add({"type":"add_after","name":"subtask_title","input":{"name":"assignee","label":"Assign To","placeholder":"Select assignee","multiple":false,"mandatory":false,"type":"dynamic_select","options":contact_options}});
+
+	// Add due date field
+	actions.add({"type":"add_after","name":"subtask_title","input":{"label":"Due Date","name":"due_date","placeholder":"Select due date","mandatory":false,"type":"date"}});
+
+	return {"type":"form_modification","actions":actions};
+}
+
+return Map();

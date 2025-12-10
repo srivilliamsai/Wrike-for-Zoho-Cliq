@@ -1,0 +1,146 @@
+
+form_data = form.get("values");
+info form_data;
+
+// Check if this is called from widget button (with task ID in id field)
+if(form_data.containskey("id"))
+{
+	// Widget button call - id contains task_id
+	id = form_data.get("id");
+	comment_text = "";
+	if(form_data.get("comment") != null && form_data.get("comment") != "")
+	{
+		comment_text = form_data.get("comment").replaceAll("\n"," ").replaceAll("\t"," ").replaceAll("\r"," ");
+	}
+
+	splitIndex = id.indexOf("|");
+	if(splitIndex != -1)
+	{
+		task_id = id.substring(splitIndex + 1,id.length());
+	}
+	else
+	{
+		task_id = id;
+	}
+
+	parameters = Map();
+	parameters.put("text",comment_text);
+	headers = Map();
+	headers.put("Content-Type","application/json");
+
+	comment = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/tasks/" + task_id + "/comments"
+		type :POST
+		parameters:toString(parameters)
+		headers:headers
+		connection:"wrike"
+	];
+
+	info comment;
+
+	if(comment.containskey("data"))
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Comment Added ✅");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋 \n\nYou've successfully added a comment!");
+		return response;
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+		return response;
+	}
+}
+else if(form_data.containskey("task_id"))
+{
+	// Form submission - task_id from dropdown
+	task_id = form_data.get("task_id").get("value");
+	task_title = form_data.get("task_id").get("label");
+	
+	// Validate task_id is not empty or placeholder values
+	if(task_id == null || task_id == "" || task_id == "none" || task_id == "no_tasks")
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Invalid Selection ⚠️");
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Please select a space first, then choose a valid folder/project from the dropdown, and finally select a task.\n\nIf no folders are shown, you need to create a folder/project in that space first.\n\nIf no tasks are shown, you need to create a task in that folder first before adding a comment.\n\nUse the Workspace menu to create folders and tasks.");
+		return response;
+	}
+	
+	comment_text = "";
+	if(form_data.get("comment") != null && form_data.get("comment") != "")
+	{
+		comment_text = form_data.get("comment").replaceAll("\n"," ").replaceAll("\t"," ").replaceAll("\r"," ");
+	}
+
+	parameters = Map();
+	parameters.put("text",comment_text);
+	headers = Map();
+	headers.put("Content-Type","application/json");
+
+	comment = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/tasks/" + task_id + "/comments"
+		type :POST
+		parameters:toString(parameters)
+		headers:headers
+		connection:"wrike"
+	];
+
+	info comment;
+
+	if(comment.containskey("data"))
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Comment Added ✅");
+		card.put("theme","modern-inline");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+		response.put("text","Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋 \n\nYou've successfully added a comment to task: " + task_title);
+		return response;
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","modern-inline");
+		response.put("card",card);
+		response.put("text","⚠️ Oops! Something went wrong. 😔 Please try again later");
+		return response;
+	}
+}
+else
+{
+	banner = {"text":"Please select a task to add a comment.","status":"failure","type":"banner"};
+	return banner;
+}
+
+return Map();

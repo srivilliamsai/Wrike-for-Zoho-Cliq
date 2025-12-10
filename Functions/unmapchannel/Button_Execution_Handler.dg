@@ -1,0 +1,225 @@
+
+// Get key from arguments (button data)
+if(arguments.containsKey("key"))
+{
+	key = arguments.get("key");
+}
+else
+{
+	info "Error: No key provided in button arguments";
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Invalid button action. Please try again.");
+	return response;
+}
+info key;
+
+// Parse key: folderid|webhookid|channelname
+splitIndex = key.indexOf("|");
+splitLastIndex = key.lastIndexOf("|");
+folder_id = key.substring(0,splitIndex);
+webhook_id = key.substring(splitIndex + 1,splitLastIndex);
+channel_name = key.substring(splitLastIndex + 1,key.length());
+
+info "Folder ID: " + folder_id;
+info "Webhook ID: " + webhook_id;
+info "Channel: " + channel_name;
+
+try
+{
+	// Get mapping record (query by webhookid since folderid is now in metadata)
+	query = Map();
+	query.put("criteria","webhookid='" + webhook_id + "' AND userid=" + user.get("id"));
+	get_delete_db = zoho.cliq.getRecords("wrikechannelmapping",query);
+
+	// If not found by webhook, try by folder_id (for corrupted mappings)
+	if(get_delete_db.get("list").size() == 0)
+	{
+		info "Mapping not found by webhookid, trying by folder_id";
+		query2 = Map();
+		query2.put("criteria","userid=" + user.get("id"));
+		all_mappings = zoho.cliq.getRecords("wrikechannelmapping",query2);
+		
+		// Search through all user's mappings for matching folder_id in metadata
+		for each mapping in all_mappings.get("list")
+		{
+			try
+			{
+				metadata_json = mapping.get("metadata");
+				metadata = metadata_json.toMap();
+				if(metadata.containsKey("folderid") && metadata.get("folderid") == folder_id)
+				{
+					get_delete_db.put("list", [mapping]);
+					break;
+				}
+			}
+			catch (e)
+			{
+				info "Error checking mapping: " + e;
+			}
+		}
+	}
+
+	if(get_delete_db.get("list").size() > 0)
+	{
+		record_id = get_delete_db.get("list").get(0).get("id");
+		
+		// Debug: Show full mapping record
+		info "Full mapping record: " + get_delete_db.get("list").get(0);
+		
+		// Get channel unique name from database
+		channel_unique_name = "";
+		if(get_delete_db.get("list").get(0).containsKey("channeluniquename"))
+		{
+			channel_unique_name = get_delete_db.get("list").get(0).get("channeluniquename");
+		}
+		info "Channel unique name from DB: " + channel_unique_name;
+		
+		// If channel_unique_name is "form" or invalid, fetch it from Cliq API using channelid
+		if(channel_unique_name == "form" || channel_unique_name == "" || channel_unique_name == null)
+		{
+			if(get_delete_db.get("list").get(0).containsKey("channelid"))
+			{
+				channel_id_from_db = get_delete_db.get("list").get(0).get("channelid");
+				info "Fetching channel info for channelid: " + channel_id_from_db;
+				
+				try
+				{
+					channel_info = invokeurl
+					[
+						url :"https://cliq.zoho.com/api/v2/channels/" + channel_id_from_db
+						type :GET
+						connection:"cliqwebhook"
+					];
+					info "Channel info response: " + channel_info;
+					
+					if(channel_info.containsKey("unique_name"))
+					{
+						channel_unique_name = channel_info.get("unique_name");
+						info "Retrieved channel unique_name from API: " + channel_unique_name;
+					}
+				}
+				catch (e)
+				{
+					info "Error fetching channel info: " + e;
+				}
+			}
+		}
+
+		// Parse metadata to get folder name
+		metadata_json = get_delete_db.get("list").get(0).get("metadata");
+		folder_name = "Unknown Folder";
+		try
+		{
+			metadata = metadata_json.toMap();
+			if(metadata.containsKey("foldername"))
+			{
+				folder_name = metadata.get("foldername");
+			}
+		}
+		catch (e)
+		{
+			info "Error parsing metadata: " + e;
+		}
+
+		// Delete webhook from Wrike
+		try
+		{
+			webhook_response = invokeurl
+			[
+				url :"https://www.wrike.com/api/v4/webhooks/" + webhook_id
+				type :DELETE
+				connection:"wrike"
+			];
+			info "Webhook deleted: " + webhook_response;
+		}
+		catch (e)
+		{
+			info "Error deleting webhook (may not exist): " + e;
+		}
+
+		// Delete record from database
+		delete_db = zoho.cliq.deleteRecord("wrikechannelmapping",record_id);
+		info "Database record deleted: " + delete_db;
+
+		// Post notification to channel (only if channel_unique_name is valid)
+		if(channel_unique_name != "" && channel_unique_name != "form" && channel_unique_name != null)
+		{
+			info "Attempting to post notification to channel: " + channel_unique_name;
+			try
+			{
+				// Build channel notification message
+				channel_response = Map();
+				bot = Map();
+				bot.put("name","Wrike Bot");
+				bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+				channel_response.put("bot",bot);
+				channel_card = Map();
+				channel_card.put("theme","modern-inline");
+				channel_response.put("card",channel_card);
+				
+				notificationText = "🔕 **Channel Unmapped**\n\n";
+				notificationText = notificationText + "[" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") has unmapped this channel from Wrike folder: **" + folder_name + "**\n\n";
+				notificationText = notificationText + "You will no longer receive notifications for this folder.";
+				
+				channel_response.put("text",notificationText);
+				
+				// Post message to channel
+				post_response = zoho.cliq.postToChannel(channel_unique_name, channel_response, "cliqwebhook");
+				info "Unmap notification posted: " + post_response;
+			}
+			catch (e)
+			{
+				info "Error posting to channel: " + e;
+			}
+		}
+		else
+		{
+			info "Skipping notification - channel_unique_name is empty or invalid: " + channel_unique_name;
+		}
+
+		// Return success response
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("title","Channel Unmapped Successfully! ✅");
+		card.put("theme","modern-inline");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+		response.put("text","Hey [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋\n\n✅ Successfully unmapped channel from folder **" + folder_name + "**.\n\nWebhook notifications have been disabled for this folder.");
+		return response;
+	}
+	else
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		response.put("text","⚠️ Could not find the channel mapping. It may have been already unmapped.");
+		return response;
+	}
+}
+catch (e)
+{
+	info e;
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("title","Unmapping Failed");
+	card.put("theme","modern-inline");
+	response.put("card",card);
+	response.put("text","⚠️ Could not unmap channel. Error: " + e + "\n\nPlease try again or contact your administrator.");
+	return response;
+}
+return Map();
+

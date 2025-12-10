@@ -1,0 +1,257 @@
+
+response = Map();
+info arguments;
+
+// Handle webhook token (ZAPI key) from confirmation dialog
+key = arguments.get("key");
+if(key != "generated")
+{
+	token = arguments.get("input").get("token");
+	info token;
+}
+
+// Get user's Wrike account
+query = Map();
+query.put("criteria","userid=" + user.get("id"));
+db_query = zoho.cliq.getRecords("wrikedb",query);
+
+if(db_query.get("list").size() == 0)
+{
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	response.put("text","⚠️ Please connect your Wrike account first using /wrike command.");
+	return response;
+}
+
+record_id = db_query.get("list").get(0).get("id");
+account_id = db_query.get("list").get(0).get("accountid");
+
+// Check if ZAPI key exists, if not save it
+query_zapikey = Map();
+query_zapikey.put("criteria","userid=" + user.get("id"));
+db_query_zapikey = zoho.cliq.getRecords("wrikezapikey",query_zapikey);
+if(db_query_zapikey.get("list").size() != 0)
+{
+	token = db_query_zapikey.get("list").get(0).get("zapikey");
+}
+else
+{
+	values = Map();
+	values.put("userid",user.get("id"));
+	values.put("zapikey",token);
+	db = zoho.cliq.createRecord("wrikezapikey",values);
+}
+
+// Get folders/projects from Wrike (both folders and projects)
+folders = invokeurl
+[
+	url :"https://www.wrike.com/api/v4/folders"
+	type :GET
+	connection:"wrike"
+];
+info folders;
+
+// First, find the root folder to identify spaces (direct children of root)
+root_id = "";
+space_ids = List();
+for each folder in folders.get("data")
+{
+	if(folder.containsKey("scope") && folder.get("scope") == "WsRoot")
+	{
+		root_id = folder.get("id");
+		if(folder.containsKey("childIds"))
+		{
+			space_ids = folder.get("childIds");
+		}
+		break;
+	}
+}
+info "Root ID: " + root_id;
+info "Space IDs (direct children of root): " + space_ids;
+
+options = List();
+info "Total folders returned by API: " + folders.get("data").size();
+for each  folder in folders.get("data")
+{
+	info "=== Processing folder ===";
+	info "Title: " + folder.get("title");
+	info "ID: " + folder.get("id");
+	info "Scope: " + folder.get("scope");
+	info "Has project field: " + folder.containsKey("project");
+	if(folder.containsKey("project"))
+	{
+		info "Project value: " + folder.get("project");
+	}
+	info "Has parentIds: " + folder.containsKey("parentIds");
+	if(folder.containsKey("parentIds"))
+	{
+		info "ParentIds: " + folder.get("parentIds");
+	}
+	info "========================";
+	
+	// Skip spaces (root folders with scope WsSpace)
+	if(folder.containsKey("scope") && folder.get("scope") == "WsSpace")
+	{
+		info "Skipping space: " + folder.get("title");
+		continue;
+	}
+	
+	// Skip deleted folders
+	if(folder.containsKey("scope") && folder.get("scope") == "WsDeleted")
+	{
+		info "Skipping deleted folder: " + folder.get("title");
+		continue;
+	}
+	
+	// Skip root folders and recycle bin using scope
+	// WsRoot = Workspace Root, RbRoot = Recycle Bin Root
+	if(folder.containsKey("scope") && (folder.get("scope") == "WsRoot" || folder.get("scope") == "RbRoot"))
+	{
+		info "Skipping root/recycle bin: " + folder.get("title");
+		continue;
+	}
+	
+	// Skip deleted folders (RbFolder = Recycle Bin Folder)
+	if(folder.containsKey("scope") && folder.get("scope") == "RbFolder")
+	{
+		info "Skipping deleted folder: " + folder.get("title");
+		continue;
+	}
+	
+	// Skip spaces (direct children of root)
+	if(space_ids.contains(folder.get("id")))
+	{
+		info "Skipping space (direct child of root): " + folder.get("title");
+		continue;
+	}
+	
+	// Now we only have actual folders (children of spaces) and projects
+	
+	// Check if folder is already mapped (skip if database doesn't exist)
+	is_mapped = false;
+	try
+	{
+		// Get all mappings and check metadata field for this folder ID
+		db_channelmapping = zoho.cliq.getRecords("wrikechannelmapping");
+		info db_channelmapping;
+		
+		// Only check if database query was successful
+		if(db_channelmapping.containsKey("status") && db_channelmapping.get("status") == "SUCCESS")
+		{
+			// Check each record's metadata for this folder ID
+			for each record in db_channelmapping.get("list")
+			{
+				if(record.containsKey("metadata"))
+				{
+					metadata = record.get("metadata");
+					
+					// Try to parse metadata as JSON if it's a string
+					try
+					{
+						if(metadata.toString().startsWith("{"))
+						{
+							metadata = metadata.toMap();
+						}
+					}
+					catch (e)
+					{
+						// Already a map, continue
+					}
+					
+					// Check if this mapping is for our folder
+					if(metadata.containsKey("wrikefolderid") && metadata.get("wrikefolderid") == folder.get("id"))
+					{
+						is_mapped = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+	catch (e)
+	{
+		info "Database check error (treating as unmapped): " + e;
+		// If database doesn't exist or has errors, treat as unmapped
+		is_mapped = false;
+	}
+	
+	if(!is_mapped)
+	{
+		// Only show unmapped folders
+		folder_name = folder.get("title");
+		
+		// Add prefix for projects
+		if(folder.containsKey("project") && folder.get("project") != null)
+		{
+			folder_name = "[Project] " + folder_name;
+		}
+		else
+		{
+			folder_name = "[Folder] " + folder_name;
+		}
+		
+		if(folder_name.length() >= 50)
+		{
+			folder_name = folder_name.subString(0,47) + "..";
+		}
+		folder_id = folder.get("id");
+		option = Map();
+		option.put("value",folder_id);
+		option.put("label",folder_name);
+		option.put("thumbnail","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		options.add(option);
+		info "Added to options: " + folder_name;
+	}
+}
+
+if(options.size() == 0)
+{
+	if(folders.get("data").size() != 0)
+	{
+		response = Map();
+		bot = Map();
+		bot.put("name","Wrike Bot");
+		bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("bot",bot);
+		card = Map();
+		card.put("theme","poll");
+		card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("card",card);
+		response.put("text","✅ All folders are currently mapped to channels.\n\nYou can unmap channels using the 'Un Map Channel' option.");
+		return response;
+	}
+	// No folders in account
+	response = Map();
+	bot = Map();
+	bot.put("name","Wrike Bot");
+	bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("bot",bot);
+	card = Map();
+	card.put("theme","poll");
+	response.put("card",card);
+	response.put("text","❗ You don't have any folders/projects in your Wrike account. Create a folder first!");
+	return response;
+}
+
+// Wrike webhook events
+events = List();
+events.add({"label":"Task Created","value":"TaskCreated"});
+events.add({"label":"Task Updated","value":"TaskUpdated"});
+events.add({"label":"Task Completed","value":"TaskCompleted"});
+events.add({"label":"Task Deleted","value":"TaskDeleted"});
+events.add({"label":"Comment Added","value":"CommentAdded"});
+events.add({"label":"Status Changed","value":"TaskStatusChanged"});
+events.add({"label":"Assignee Changed","value":"TaskResponsibleChanged"});
+events.add({"label":"Date Changed","value":"TaskDatesChanged"});
+events.add({"label":"Attachment Added","value":"AttachmentAdded"});
+
+inputs = list();
+inputs.add({"name":"folder_id","label":"Folder/Project Name","placeholder":"Choose a Folder","multiple":false,"mandatory":true,"type":"dynamic_select","options":options});
+inputs.add({"label":"Choose a Channel","name":"channel_id","placeholder":"Select a Cliq channel","multiple":false,"mandatory":true,"type":"native_select","extension_association":true,"data_source":"channels"});
+inputs.add({"type":"dynamic_select","name":"events","placeholder":"Select Events to Monitor","label":"Webhook Events","hint":"Select one or more events to receive notifications","mandatory":true,"multiple":true,"options":events});
+
+form = {"type":"form","title":"Map Channel to Wrike Folder 🔗","name":"form","version":1,"button_label":"Map Channel","hint":"Connect a Cliq channel to a Wrike folder for real-time notifications","actions":{"submit":{"type":"invoke.function","name":"mapchannel"}},"inputs":inputs};
+return form;

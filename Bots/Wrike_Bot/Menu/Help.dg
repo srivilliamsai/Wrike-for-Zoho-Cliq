@@ -1,0 +1,64 @@
+
+response = Map();
+bot = Map();
+bot.put("name","Wrike Bot");
+bot.put("image","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+response.put("bot",bot);
+
+card = Map();
+card.put("title","Wrike Help");
+card.put("icon","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+card.put("theme","modern-inline");
+response.put("card",card);
+
+slidesList = list();
+
+// Slide 1: Welcome Banner Image
+slidesList0 = Map();
+slidesList0.put("type","images");
+slidesList0.put("title","Wrike for Zoho Cliq");
+dataList = list();
+dataList.add("https://i.postimg.cc/YCRTh5D4/banner.png");
+slidesList0.put("data",dataList);
+slidesList.add(slidesList0);
+
+// Slide 2: Overview
+slidesList1 = Map();
+slidesList1.put("type","text");
+slidesList1.put("data","*Wrike Integration:* Visualize using __Wrike widget__ to stay tuned with folders, tasks, team members, etc.\n\n### Real-Time Notifications 🔔: \nMap channels to Wrike folders to receive instant notifications for task updates, comments, status changes, and more.\n\n### Workflow Management 🏗️: \nCreate spaces, folders, projects, tasks, and subtasks directly from Zoho Cliq to manage your complete work hierarchy.\n\n### Team Collaboration 👥: \nView team members, assign tasks, add comments, and check folder statistics—all without leaving Cliq!\n\n*Switch Account:* Switch your Wrike account.\n");
+
+buttonsList1 = list();
+// Switch account button
+buttonsList0 = Map();
+buttonsList0.put("label","Switch Account 🔗");
+buttonsList0.put("type","+");
+action = Map();
+action.put("type","invoke.function");
+data = Map();
+data.put("name","switchaccount");
+action.put("data",data);
+buttonsList0.put("action",action);
+buttonsList1.add(buttonsList0);
+
+// Next Page button
+buttonsList = list();
+buttonsList0 = Map();
+buttonsList0.put("label","Next Page ➡️");
+buttonsList0.put("type","+");
+action = Map();
+action.put("type","invoke.function");
+data = Map();
+data.put("name","viewcontent");
+action.put("data",data);
+buttonsList0.put("action",action);
+buttonsList0.put("key","help_next_page_1");
+buttonsList.add(buttonsList0);
+
+slidesList1.put("buttons",buttonsList1);
+slidesList.add(slidesList1);
+
+response.put("slides",slidesList);
+response.put("text","Hello [" + user.get("first_name") + "](zohoid:" + user.get("zoho_user_id") + ") 👋 Looking to manage Wrike projects from Zoho Cliq? Enhance your collaboration experience for greater efficiency and smooth workflows. Connect, manage, and collaborate seamlessly on tasks, projects, folders, and teams—all within Zoho Cliq!");
+response.put("buttons",buttonsList);
+
+return response;

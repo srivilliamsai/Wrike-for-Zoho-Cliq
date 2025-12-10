@@ -1,0 +1,143 @@
+
+info url;
+
+// Extract Wrike task/folder ID from URL
+// Wrike URLs format: https://www.wrike.com/open.htm?id=XXXXXXX
+task_id = "";
+if(url.contains("id="))
+{
+	task_id = url.subString(url.indexOf("id=") + 3);
+	// Remove any trailing parameters
+	if(task_id.contains("&"))
+	{
+		task_id = task_id.subString(0,task_id.indexOf("&"));
+	}
+}
+
+if(task_id == "")
+{
+	// Return basic preview if no ID found
+	response = Map();
+	response.put("type","link");
+	response.put("provider_url",url);
+	response.put("title","Wrike");
+	response.put("thumbnail_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("favicon_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+	response.put("description","Open Wrike task or project");
+	return response;
+}
+
+// Try to fetch task details from Wrike API
+try
+{
+	api_response = invokeurl
+	[
+		url :"https://www.wrike.com/api/v4/tasks/" + task_id
+		type :GET
+		connection:"wrike"
+	];
+	info api_response;
+
+	if(api_response.containsKey("data") && api_response.get("data").size() > 0)
+	{
+		task = api_response.get("data").get(0);
+
+		// Extract title
+		title = "Wrike Task";
+		if(task.containsKey("title"))
+		{
+			title = task.get("title");
+		}
+
+		// Extract description
+		description = "";
+		if(task.containsKey("description"))
+		{
+			description = task.get("description");
+			// Clean HTML tags
+			description = description.replaceAll("&lt;","<").replaceAll("&gt;",">").replaceAll("&amp;","&");
+			description = description.replaceAll("<br>","\n").replaceAll("<br/>","\n");
+			description = description.replaceAll("<[^>]*>","");
+			description = description.trim();
+			if(description.length() > 200)
+			{
+				description = description.subString(0,197) + "...";
+			}
+		}
+
+		// Build response
+		response = Map();
+		response.put("type","link");
+		response.put("provider_url",url);
+		response.put("title",title + " | Wrike");
+		response.put("thumbnail_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("favicon_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+		response.put("description",description);
+
+		// Add fields
+		fieldsData = list();
+
+		// Status field
+		if(task.containsKey("status"))
+		{
+			field_1 = Map();
+			field_1.put("label","Status");
+			field_1.put("value",task.get("status"));
+			fieldsData.add(field_1);
+		}
+
+		// Importance field
+		if(task.containsKey("importance"))
+		{
+			field_2 = Map();
+			field_2.put("label","Priority");
+			field_2.put("value",task.get("importance"));
+			fieldsData.add(field_2);
+		}
+
+		// Created date field
+		if(task.containsKey("createdDate"))
+		{
+			created_at = task.get("createdDate");
+			created_at = created_at.replaceAll("T"," ").subString(0,created_at.lastIndexOf(":"));
+			field_3 = Map();
+			field_3.put("label","Created On");
+			field_3.put("value",created_at);
+			fieldsData.add(field_3);
+		}
+
+		// Due date field
+		if(task.containsKey("dates") && task.get("dates").containsKey("due"))
+		{
+			due_date = task.get("dates").get("due");
+			due_date = due_date.replaceAll("T"," ").subString(0,due_date.lastIndexOf(":"));
+			field_4 = Map();
+			field_4.put("label","Due Date");
+			field_4.put("value",due_date);
+			fieldsData.add(field_4);
+		}
+
+		if(fieldsData.size() > 0)
+		{
+			fields = Map();
+			fields.put("data",fieldsData);
+			response.put("fields",fields);
+		}
+
+		return response;
+	}
+}
+catch (e)
+{
+	info "Error fetching task: " + e;
+}
+
+// Fallback: Return basic preview
+response = Map();
+response.put("type","link");
+response.put("provider_url",url);
+response.put("title","Wrike Task | Wrike");
+response.put("thumbnail_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+response.put("favicon_url","https://i.postimg.cc/Wzq58K7J/wrikelogo.png");
+response.put("description","Click to open in Wrike");
+return response;
