@@ -70,7 +70,7 @@ Access the Wrike Widget for a tabbed interface showing:
 - **Team Tab** - See all team members with avatars and roles
 
 ### Message Actions
-Right-click any message → **More** to access quick actions:
+Right-click any message  **More** to access quick actions:
 - **Create Task** - Create a Wrike task from the message
 - **Add Comment** - Add message as comment to existing task
 - **Attach File** - Attach message content as file to task
@@ -85,7 +85,7 @@ Right-click any message → **More** to access quick actions:
 
 ### Step 1: Set Up Wrike OAuth Connection
 
-1. Go to your Wrike account → **Settings** → **Apps & Integrations** → **API**
+1. Go to your Wrike account  **Settings**  **Apps & Integrations**  **API**
 2. Click **Create New App**
 3. Configure the OAuth 2.0 application:
    - **App Name**: Wrike for Zoho Cliq
@@ -95,7 +95,7 @@ Right-click any message → **More** to access quick actions:
 
 ### Step 2: Create Zoho Cliq Extension
 
-1. In Zoho Cliq, go to **Administration** → **Extensions**
+1. In Zoho Cliq, go to **Administration**  **Extensions**
 2. Click **Create Extension**
 3. Choose **Zoho Platform** deployment type
 4. Name your extension: "Wrike for Zoho Cliq"
@@ -207,7 +207,7 @@ Extension Root/
 ### Creating Your First Task
 
 1. Type `/wrike` in any chat
-2. Select **Tasks Menu** → **Create Task**
+2. Select **Tasks Menu**  **Create Task**
 3. Choose a folder/project from the dropdown
 4. Fill in task details:
    - **Title**: Task name (required)
@@ -223,7 +223,7 @@ Extension Root/
 
 1. Open your desired Cliq channel
 2. Type `/wrike`
-3. Select **Notifications Menu** → **Map Channel**
+3. Select **Notifications Menu**  **Map Channel**
 4. Generate webhook token when prompted (first time only)
 5. Choose the Wrike folder/project to monitor
 6. Select notification events to receive (Task Created, Updated, etc.)
@@ -244,7 +244,7 @@ Extension Root/
 ### Creating Task from Message
 
 1. Find a message you want to convert to a task
-2. Right-click the message → **More** → **Create a To-do**
+2. Right-click the message  **More**  **Create a To-do**
 3. Form opens with message content pre-filled
 4. Select folder and add any additional details
 5. Submit to create task in Wrike
@@ -404,7 +404,7 @@ Zoho Cliq extensions have a **20-function limit**. This extension currently uses
 ### Webhook notifications not appearing
 **Cause**: Channel not mapped or webhook token missing
 **Solution**:
-1. Go to Notifications Menu → Map Channel
+1. Go to Notifications Menu  Map Channel
 2. Generate webhook token when prompted
 3. Select folder and events
 4. Ensure webhook is created in Wrike
@@ -413,7 +413,7 @@ Zoho Cliq extensions have a **20-function limit**. This extension currently uses
 **Cause**: No data in Wrike or connection expired
 **Solution**:
 1. Verify data exists in your Wrike account
-2. Reconnect account via Help Menu → Switch Account
+2. Reconnect account via Help Menu  Switch Account
 
 ## Support & Resources
 
@@ -434,21 +434,21 @@ Zoho Cliq extensions have a **20-function limit**. This extension currently uses
 **Release Date**: December 2024
 
 **New Features**:
-- ✨ Complete workspace hierarchy (Spaces → Folders → Projects)
-- ✨ Switch Account functionality in Help menu
-- ✨ Rich link previews for Wrike task URLs
-- ✨ Comprehensive webhook integration with 9 event types
-- ✨ Paginated Help menu with banner image
-- ✨ Enhanced notification system with channel mapping
-- ✨ Message actions for creating tasks from chat
+-  Complete workspace hierarchy (Spaces  Folders  Projects)
+-  Switch Account functionality in Help menu
+-  Rich link previews for Wrike task URLs
+-  Comprehensive webhook integration with 9 event types
+-  Paginated Help menu with banner image
+-  Enhanced notification system with channel mapping
+-  Message actions for creating tasks from chat
 
 **Improvements**:
-- 🔧 Fixed empty button array validation errors in widget
-- 🔧 Fixed mapchannelform function with proper ZAPI key handling
-- 🔧 Fixed connect function to remove invalid projectid/todolistid fields
-- 🔧 Simplified notification menu following Basecamp style patterns
-- 🔧 Updated Preview_handler to use Wrike API instead of Basecamp
-- 📚 Complete documentation with deployment guide
+-  Fixed empty button array validation errors in widget
+-  Fixed mapchannelform function with proper ZAPI key handling
+-  Fixed connect function to remove invalid projectid/todolistid fields
+-  Simplified notification menu following Basecamp style patterns
+-  Updated Preview_handler to use Wrike API instead of Basecamp
+-  Complete documentation with deployment guide
 
 **Technical**:
 - 19/20 functions utilized (95% capacity)
